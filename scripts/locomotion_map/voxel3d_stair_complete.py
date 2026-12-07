@@ -21,7 +21,9 @@
   6b) (--risers) 디딤판 앞모서리 바로 앞 2.5 cm 두께에 아래 디딤판 높이부터 이 디딤판 높이까지 수직 셀 (막힌 단차처럼)
   6) (--clean, 보기용) 디딤판 사각형 안, 그 디딤판 위 3.5–15 cm 의 떠 있는 셀(halo) 제거 — 다른 디딤판 높이 ±3.5 cm 는 남김
 출력: <out>/voxel3d_tiles 형식 + <out>_stair.json (계단 모델 · 디딤판별 채움 전후 채워진 비율)
-사용: voxel3d_stair_complete.py <in_tiles> <out_tiles> [--roi x0 x1 y0 y1] [--clean]
+  7) (--seeds) 위 전역 찾기 뒤, 다른 단계(nav3d 계단 장소 등)가 계단이라고 본 자리 중 아직 계단 모델이 없는 곳만 그 자리의 판으로
+     다시 찾고, 디딤판 수 기준을 --seed-min-treads 로 낮춘다 (U자 계단실의 2–4 단짜리 짧은 구간; 전역 기준을 낮추면 가구가 잡힘)
+사용: voxel3d_stair_complete.py <in_tiles> <out_tiles> [--roi x0 x1 y0 y1] [--clean] [--seeds seeds.json]
 """
 import argparse, json, os, sys
 import numpy as np
@@ -161,6 +163,31 @@ def fit_model_axis(segs, path, axis_mode):
                 fit_residual_cm=dict(h=float(np.abs(res_h).max() * 100), nose=float(np.abs(res_t).max() * 100)))
 
 
+def fit_two(segs, piece, priors):
+    """판 2 개짜리 짧은 계단 (자리 후보 전용): 두 판의 높이 차가 한 단이고, 앞모서리 간격이 한 단 너비면 계단으로 본다.
+    축은 이미 찾은 계단(priors) 중 두 판 중심 방향과 가장 나란한 축 (U자 계단실의 짧은 구간은 긴 구간과 나란하거나 반대) —
+    판 두 개만으로는 축이 흔들리므로. 나란한 계단이 없으면 두 판 중심 방향."""
+    A, B = sorted((segs[i] for i in piece if segs[i]["area"] <= WIDE_AREA), key=lambda s_: s_["z"])[-2:] if len(piece) >= 2 else (None, None)
+    if A is None: raise SystemExit("판 2 개 미만")
+    dz = B["z"] - A["z"]
+    if not RISE[0] <= dz <= RISE[1]: raise SystemExit(f"두 판 높이 차 {dz:.3f} m 가 한 단이 아님")
+    d = B["c"] - A["c"]; d = d / max(np.linalg.norm(d), 1e-9); u = d; src = "two"
+    if priors:
+        ax = [np.array(m["u"]) for m in priors]; cs = [abs(float(a_ @ d)) for a_ in ax]; j = int(np.argmax(cs))
+        if cs[j] >= 0.85: u = ax[j] * np.sign(float(ax[j] @ d)); src = "prior"
+    v = np.array([-u[1], u[0]])
+    def stats(sg):
+        q = PTS[sg["idx"]]; t = q[:, :2] @ u; l = q[:, :2] @ v
+        return dict(h=float(np.median(q[:, 2])), t0=float(np.percentile(t, 3)), t1=float(np.percentile(t, 97)), l0=float(np.percentile(l, 3)), l1=float(np.percentile(l, 97)))
+    a_, b_ = stats(A), stats(B); run = b_["t0"] - a_["t0"]
+    if not 0.20 <= run <= 0.40: raise SystemExit(f"두 판 앞모서리 간격 {run:.3f} m 가 한 단 너비가 아님")
+    depth = min(max(float(np.median([a_["t1"] - a_["t0"], b_["t1"] - b_["t0"]])), run), 1.6 * run)
+    treads = [dict(k=0, h=a_["h"], nose=a_["t0"], observed_depth=a_["t1"] - a_["t0"], inferred=False),
+              dict(k=1, h=b_["h"], nose=b_["t0"], observed_depth=b_["t1"] - b_["t0"], inferred=False)]
+    return dict(axis=src, u=u.tolist(), v=v.tolist(), rise=float(dz), run=float(run), depth=float(depth),
+                l0=float(np.median([a_["l0"], b_["l0"]])), l1=float(np.median([a_["l1"], b_["l1"]])), treads=treads, fit_residual_cm=dict(h=0.0, nose=0.0))
+
+
 def extend(M, TOP, min_cover=0.15):
     """판으로 안 잡힌 끝 디딤판(점이 아주 성긴 위·아래 단): 모델이 예측한 사각형 안 윗면 셀 중 예측 높이 ±3 cm 비율이
     min_cover 이상이면 디딤판으로 추가. 바깥쪽(위로는 뒤, 아래로는 앞) 0.3 m 에도 같은 높이가 이어지면 바닥·플랫폼이므로 멈춤."""
@@ -183,6 +210,20 @@ def extend(M, TOP, min_cover=0.15):
     M["extended"] = added
 
 
+def load_seeds(path):
+    """계단 자리 후보 목록. path = JSON 파일, 또는 nav3d 폴더(장소 종류 stair 인 노드들의 xy 와 높이 범위)."""
+    if not os.path.isdir(path): return json.load(open(path)).get("seeds", [])
+    import csv
+    summ = os.path.join(path, "nav3d_graph_summary.json"); nodes = os.path.join(path, "nav3d_nodes.csv")
+    if not (os.path.exists(summ) and os.path.exists(nodes)): print(f"  자리 후보: {path} 에 nav3d 출력 없음 → 건너뜀"); return []
+    stairs = {p["id"] for p in json.load(open(summ)).get("places", []) if p.get("type") == "stair"}; xy = {i: [] for i in stairs}; zz = {i: [] for i in stairs}
+    for row in csv.DictReader(open(nodes)):
+        pid = int(row["place"])
+        if pid in stairs: xy[pid].append([float(row["x"]), float(row["y"])]); zz[pid].append(float(row["z"]))
+    S = [{"id": i, "xy": xy[i], "z": [min(zz[i]), max(zz[i])]} for i in sorted(stairs) if xy[i]]
+    print(f"  자리 후보: nav3d 계단 장소 {len(S)} 개 ({path})"); return S
+
+
 def main():
     global PTS, CELL_AREA
     ap = argparse.ArgumentParser()
@@ -194,6 +235,9 @@ def main():
     ap.add_argument("--min-treads", type=int, default=5, help="받아들일 계단의 최소 디딤판 수 (가구 오검출 방지; 2–4 단짜리 짧은 계단은 놓침)")
     ap.add_argument("--min-width", type=float, default=0.7, help="받아들일 계단의 최소 폭 (m)")
     ap.add_argument("--max-stairs", type=int, default=30, help="찾을 계단(직선 구간) 최대 수. 한 계단을 찾으면 그 자리의 판을 빼고 다시 찾는다 (다층 건물). 1 = 예전처럼 가장 긴 것 하나")
+    ap.add_argument("--seeds", help="계단 자리 후보: JSON {seeds: [{id, xy: [[x, y], ...], z: [lo, hi]}]} 또는 nav3d 출력 폴더(nav3d_nodes.csv + nav3d_graph_summary.json 의 "
+                                    "stair 장소). 이 자리에서는 --seed-min-treads 로 찾음")
+    ap.add_argument("--seed-min-treads", type=int, default=2, help="--seeds 자리에서 받아들일 최소 디딤판 수")
     a = ap.parse_args()
     idx, R = read_tiles(a.in_dir); r, rz = idx["res_xy"], idx["res_z"]; CELL_AREA = r * r
     x = (R["ix"] + 0.5) * r; y = (R["iy"] + 0.5) * r
@@ -206,11 +250,14 @@ def main():
     segs_all = segments(PTS); alive = np.ones(len(segs_all), bool); models = []; tries = 0
     C_ = np.array([sg["c"] for sg in segs_all]); Z_ = np.array([sg["z"] for sg in segs_all])
 
-    def try_fit(segs, piece):
-        """조각 하나 → 받아들일 계단 모델 또는 SystemExit(이유)."""
-        M_ = fit_model(segs, piece); extend(M_, TOP)
+    def try_fit(segs, piece, min_treads=None, priors=None):
+        """조각 하나 → 받아들일 계단 모델 또는 SystemExit(이유). priors 가 있으면(자리 후보) 판 2 개짜리도 fit_two 로."""
+        min_treads = a.min_treads if min_treads is None else min_treads
+        n_tr = sum(segs[i]["area"] <= WIDE_AREA for i in piece)
+        M_ = fit_two(segs, piece, priors) if priors is not None and n_tr == 2 else fit_model(segs, piece)
+        extend(M_, TOP)
         # 받아들이는 계단: 디딤판 ≥ min_treads, 폭 ≥ min_width, 단 높이·너비가 건축 계단 범위, 직선 맞춤 잔차 작음 (가구·잡동사니의 층층 판 거름)
-        why = [w for w, bad in ((f"디딤판 {len(M_['treads'])} < {a.min_treads}", len(M_["treads"]) < a.min_treads),
+        why = [w for w, bad in ((f"디딤판 {len(M_['treads'])} < {min_treads}", len(M_["treads"]) < min_treads),
                                 (f"폭 {M_['l1'] - M_['l0']:.2f} < {a.min_width} m", M_["l1"] - M_["l0"] < a.min_width),
                                 (f"단 높이 {M_['rise']:.3f} m 범위 밖", not 0.12 <= M_["rise"] <= 0.23), (f"단 너비 {M_['run']:.3f} m 범위 밖", not 0.20 <= M_["run"] <= 0.40),
                                 (f"직선 잔차 {M_['fit_residual_cm']['h']:.1f} cm", M_["fit_residual_cm"]["h"] > 3.0),
@@ -239,6 +286,35 @@ def main():
                 print(f"  후보 {len(piece)} 판 (z {min(zz):+.2f}..{max(zz):+.2f}, 중심 {cc[0]:+.1f},{cc[1]:+.1f}) 버림: {ex}"); continue
             alive &= ~footprint(M_); models.append(M_)
             if len(models) >= a.max_stairs: break
+    n_global = len(models)
+    if a.seeds:
+        # 계단 자리 후보(nav3d 계단 장소): 이미 찾은 계단이 덮지 않은 자리만, 그 자리 판으로 다시 찾고 디딤판 기준을 낮춘다
+        S = load_seeds(a.seeds)
+        def covered(xy, zr):
+            if not models: return 0.0
+            hit = np.zeros(len(xy), bool)
+            for M_ in models:
+                u_, v_ = np.array(M_["u"]), np.array(M_["v"]); t_, l_ = xy @ u_, xy @ v_; ns_ = [tr["nose"] for tr in M_["treads"]]; hs_ = [tr["h"] for tr in M_["treads"]]
+                if max(hs_) < zr[0] - 0.05 or min(hs_) > zr[1] + 0.05: continue
+                hit |= (t_ >= min(ns_) - 0.05) & (t_ <= max(ns_) + M_["depth"] + 0.05) & (l_ >= M_["l0"] - 0.05) & (l_ <= M_["l1"] + 0.05)
+            return float(hit.mean())
+        for sd in S:
+            xy = np.asarray(sd["xy"], float).reshape(-1, 2); zr = sd["z"]; cv = covered(xy, zr)
+            if cv >= 0.5: print(f"  자리 후보 {sd.get('id')} (z {zr[0]:+.2f}..{zr[1]:+.2f}): 찾은 계단이 {cv * 100:.0f} % 덮음 → 건너뜀"); continue
+            st = cKDTree(xy); taken = np.zeros(len(segs_all), bool)
+            for M_ in models: taken |= footprint(M_)
+            sel = [i for i, sg in enumerate(segs_all) if not taken[i] and sg["area"] <= WIDE_AREA and zr[0] - 0.06 <= sg["z"] <= zr[1] + 0.06
+                   and np.mean(st.query(PTS[sg["idx"], :2], distance_upper_bound=0.15)[0] < 0.15) >= 0.5]
+            if len(sel) < 2: print(f"  자리 후보 {sd.get('id')} (z {zr[0]:+.2f}..{zr[1]:+.2f}): 판 {len(sel)} 개 → 못 찾음"); continue
+            segs = [segs_all[i] for i in sel]; path = chain(segs); found = False
+            for piece in split_path(segs, path):
+                try:
+                    M_ = try_fit(segs, piece, a.seed_min_treads, priors=models[:n_global])
+                except (SystemExit, Exception) as ex:
+                    print(f"  자리 후보 {sd.get('id')} (z {zr[0]:+.2f}..{zr[1]:+.2f}): 판 {len(piece)} 개 버림: {ex}"); continue
+                M_["seed"] = sd.get("id"); models.append(M_); found = True
+                print(f"  자리 후보 {sd.get('id')} (z {zr[0]:+.2f}..{zr[1]:+.2f}): 계단 찾음, 디딤판 {len(M_['treads'])} 개")
+    print(f"계단 {len(models)} 개 (전역 {n_global} + 자리 후보 {len(models) - n_global})")
     if not models: raise SystemExit("계단을 찾지 못함 (--roi 확인)")
     M = dict(models[0]); M["stairs"] = models                                         # 맨 위 키는 첫 계단 (옛 읽기 코드 호환), stairs = 전부
     for si_, M_ in enumerate(models):
