@@ -46,6 +46,7 @@
 #include "raisin_util/simulated_time.hpp"
 #include "raisin_util/time.hpp"
 #include "sensor_msgs/msg/imu.hpp"
+#include "sensor_msgs/msg/nav_sat_fix.hpp"
 #include "sensor_msgs/msg/point_cloud2.hpp"
 #include "std_srvs/srv/trigger.hpp"
 
@@ -194,7 +195,10 @@ int main(int argc, char** argv) {
   // (findImuRange), which cannot arrive if both share one worker.
   std::vector<std::vector<std::string>> threads = {
     {"main"}, {"lidar"}, {"imu"}, {"pgo"}, {"submap"}, {"plugin"}, {"capture"}};
-  auto network = std::make_shared<Network>("offline_slam", "offline", threads);
+  // No UDP discovery: everything is in this process, and a Wi-Fi change mid-replay (interface IP
+  // gone) made the UDP loop fail and end a 37 min replay at 1650 s.
+  auto network = std::make_shared<Network>("offline_slam", "offline", threads,
+    std::vector<std::string>{}, "", 60, /*usingLocalNetwork=*/false);
   auto& gr = GlobalResource::getInstance();
   gr.network = network;
   gr.transform = std::make_shared<tf::Transform>(network);
@@ -233,6 +237,9 @@ int main(int argc, char** argv) {
   Node host(network);
   auto pubImu = host.createPublisher<sensor_msgs::msg::Imu>("livox/imu", 100000);
   auto pubLidar = host.createPublisher<sensor_msgs::msg::PointCloud2>("livox/lidar", 100);
+  // lidar_slam's default topics.gps. It matches fixes to keyframes by arrival on the replay clock,
+  // so publishing at the recorder's arrival time is enough (ublox stamps run ~0.3 s ahead).
+  auto pubGps = host.createPublisher<sensor_msgs::msg::NavSatFix>("/fix", 100);
 
   Dump dump(outPath);
   std::mutex odomM;
@@ -286,6 +293,7 @@ int main(int argc, char** argv) {
   };
   std::deque<Pending> imuAhead;   // read ahead of the current scan, not yet published
   std::deque<std::pair<int64_t, std::vector<unsigned char>>> scansAhead;
+  std::deque<std::pair<int64_t, sensor_msgs::msg::NavSatFix>> gpsAhead;
   bool eof = false;
   auto readMore = [&]() {
     uint8_t k;
@@ -299,11 +307,14 @@ int main(int argc, char** argv) {
       Pending p{tt, {}};
       p.m.getBuffer(b.data());
       imuAhead.push_back(std::move(p));
+    } else if (k == 2) {
+      gpsAhead.emplace_back(tt, sensor_msgs::msg::NavSatFix{});
+      gpsAhead.back().second.getBuffer(b.data());
     } else {
       scansAhead.emplace_back(tt, std::move(b));
     }
   };
-  uint64_t nImu = 0, nScan = 0, nAnswered = 0, nTimeout = 0;
+  uint64_t nImu = 0, nScan = 0, nAnswered = 0, nTimeout = 0, nGps = 0;
   const auto wall0 = std::chrono::steady_clock::now();
   int64_t tFirst = 0, tLast = 0, t = 0;
   auto publishImu = [&](Pending& p) {
@@ -328,6 +339,12 @@ int main(int argc, char** argv) {
       if (p.t > tScan && stampNs(p.m.header.stamp) > needImu) break;
       publishImu(p);
       imuAhead.pop_front();
+    }
+    while (!gpsAhead.empty() && gpsAhead.front().first <= tScan) {
+      if (gpsAhead.front().first > simNs()) setSimNs(gpsAhead.front().first);
+      pubGps->publish(gpsAhead.front().second);
+      gpsAhead.pop_front();
+      ++nGps;
     }
     t = tScan;
     if (!tFirst) tFirst = t;
@@ -374,7 +391,7 @@ int main(int argc, char** argv) {
   }
   const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - wall0).count();
   std::this_thread::sleep_for(std::chrono::milliseconds(500));
-  std::cerr << "RESULT imu " << nImu << " scans " << nScan << " answered " << nAnswered << " timeout "
+  std::cerr << "RESULT imu " << nImu << " gps " << nGps << " scans " << nScan << " answered " << nAnswered << " timeout "
             << nTimeout << " | out odom " << dump.count(0) << " cloud " << dump.count(1) << " path "
             << dump.count(2) << " keyframe " << dump.count(3) << " | data " << (tLast - tFirst) / 1e9
             << " s wall " << wall << " s\n";

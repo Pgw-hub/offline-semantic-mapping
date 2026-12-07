@@ -21,6 +21,15 @@ if [ ! -x "$HOSTBIN" ] || [ "$HOSTBIN" -ot "$HERE/scripts/offline_slam/host/offl
 fi
 mkdir -p "$OUT/profile/.raisin/raisin_lidar_slam_plugin"
 cp "$CFG"/params.yaml "$CFG"/mid360.yaml "$OUT/profile/.raisin/raisin_lidar_slam_plugin/"
+# lidar_slam picks mid360.yaml only when a livox_lidar child is declared, else ouster.yaml. Robots keep
+# that child in their own ~/.raisin override (not in the snapshot's base params), and the replay feeds
+# /livox/* only, so declare it here.
+P=$OUT/profile/.raisin/raisin_lidar_slam_plugin/params.yaml
+if ! grep -q '^plugin:' "$P"; then
+  printf '\nplugin:\n  livox_lidar:\n    rate: 10\n' >> "$P"
+elif ! grep -q '^  livox_lidar:' "$P"; then
+  echo "lidar_slam params.yaml 의 plugin: 에 livox_lidar 가 없습니다 (ouster.yaml 로 돌게 됨): $P" >&2; exit 1
+fi
 J=${IN%.bin}.json
 TF=$(python3 -c "
 import json; d=json.load(open('$J'))['tf_static']

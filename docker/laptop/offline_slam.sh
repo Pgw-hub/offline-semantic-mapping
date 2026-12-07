@@ -11,6 +11,7 @@
 #     --config   : lidar_slam params.yaml + mid360.yaml 폴더 (기본: 녹화의 config_snapshot/base/raisin_lidar_slam_plugin/config,
 #                  없으면 $RAISIN_ROOT/install/config/raisin_lidar_slam_plugin/config)
 #     --resume   : 이미 있는 단계 결과(sensors.bin, replay/, mcap/)는 건너뛴다
+#     --gps      : 녹화의 GPS(fix · /fix · /gps/fix)도 재생에 넣는다 → lidar_slam PGO 에 GPS 인자 (긴 실외 경로의 기울어짐·높이 표류 보정)
 #   필요: 상주 컨테이너 offline-map (없으면 만든다), 호스트에 빌드된 raisin 워크스페이스 $RAISIN_ROOT (기본 ~/raisin_ws_handheld) 와 cmake·g++.
 #   단계: [1/4] 센서 추출(컨테이너) → [2/4] lidar_slam 재생(호스트, docker/laptop/offline_slam_run.sh) → [3/4] mcap 변환(컨테이너) → [4/4] 실시간 SLAM 과 비교(있으면).
 #   용량: work_dir 에 녹화 mcap 의 절반쯤이 더 생긴다 (sensors.bin + 재생 출력 + 다시 쓴 mcap; 시작 조건은 녹화 크기만큼 여유). 맵을 만든 뒤 sensors.bin 과 replay/slam_out.bin 은 지워도 된다.
@@ -21,13 +22,14 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 R=${RAISIN_ROOT:-$HOME/raisin_ws_handheld}
 [ $# -ge 2 ] || { sed -n '5,13p' "$0" >&2; exit 1; }
 SRC="$(realpath "$1")"; W="$2"; shift 2
-TEND=0; LOGS=(); CFG=""; RESUME=0
+TEND=0; LOGS=(); CFG=""; RESUME=0; GPSARG=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --t-end-s) TEND="$2"; shift 2;;
     --logs) shift; while [ $# -gt 0 ] && [[ "$1" =~ ^[0-9]+$ ]]; do LOGS+=("$1"); shift; done;;
     --config) CFG="$(realpath "$2")"; shift 2;;
     --resume) RESUME=1; shift;;
+    --gps) GPSARG=(--gps); shift;;
     *) echo "모르는 옵션: $1" >&2; exit 1;;
   esac
 done
@@ -59,7 +61,7 @@ echo "##### [1/4] 센서 추출"
 if [ "$RESUME" = 1 ] && [ -s "$W/sensors.bin" ] && [ -f "$W/sensors.json" ]; then echo "(있음, 건너뜀)"; else
   rm -f "$W/sensors.bin" "$W/sensors.json"
   TARG=(); [ "$TEND" != 0 ] && TARG=(--t-end-s "$TEND")
-  docker exec "${U[@]}" "$NAME" python scripts/offline_slam/export_sensor_dump.py "$SRC" "$W/sensors" "${TARG[@]}" "${LOGARG[@]}"
+  docker exec "${U[@]}" "$NAME" python scripts/offline_slam/export_sensor_dump.py "$SRC" "$W/sensors" "${TARG[@]}" "${LOGARG[@]}" "${GPSARG[@]}"
 fi
 echo "##### [2/4] lidar_slam 재생"
 if [ "$RESUME" = 1 ] && [ -f "$W/replay/log/map/offline/offline.txt" ]; then echo "(있음, 건너뜀)"; else
