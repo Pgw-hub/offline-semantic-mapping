@@ -489,8 +489,9 @@ class H(http.server.SimpleHTTPRequestHandler):
             if why: return self.send_json({"error": why}, 403)
             password = str(body.get("password", "") or "")
             if not password: return self.send_json({"error": "로봇 비밀번호를 입력하세요 (매번 입력, 저장하지 않음)"}, 400)
-            pkg = os.path.realpath(os.path.join(ROOT, str(body.get("dir", ""))))
-            if not (pkg.startswith(os.path.realpath(OUT) + os.sep) and os.path.basename(os.path.dirname(pkg)) == "robot"
+            # output/ 안인지는 링크를 풀기 전 경로로 본다 (output/<맵> 이 /data2 로 가는 링크인 맵도 있음, ".." 는 normpath 가 정리해 막힘)
+            pkg_lex = os.path.normpath(os.path.join(ROOT, str(body.get("dir", "")))); pkg = os.path.realpath(pkg_lex)
+            if not (pkg_lex.startswith(os.path.normpath(OUT) + os.sep) and os.path.basename(os.path.dirname(pkg_lex)) == "robot"
                     and os.path.isfile(os.path.join(pkg, os.path.basename(pkg) + ".pcd"))): return self.send_json({"error": "패키지 폴더가 아닙니다 (먼저 Deploy to robot)"}, 400)
             ws = str(body.get("ws", "") or "").strip()
             if ws and not re.fullmatch(r"[A-Za-z0-9._/~-]{1,200}", ws): return self.send_json({"error": "워크스페이스 경로: 영문·숫자·. _ / ~ - 만"}, 400)
