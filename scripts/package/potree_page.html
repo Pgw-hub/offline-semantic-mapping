@@ -32,6 +32,18 @@
 #panel .row{display:flex;gap:6px;align-items:center;margin-top:4px}
 #panel input[type=range]{flex:1}
 #panel.min section{display:none}
+#panel input[type=text]{flex:1;background:#12171b;color:#e6eaee;border:1px solid #3a444e;border-radius:6px;padding:3px 6px;font:12px system-ui}
+#panel button.act{background:#c26a00;border-color:#e08a20;color:#fff}
+#panel .warn{color:#ffb35c;font-size:12px}
+#panel .ok{color:#7fd88f;font-size:12px}
+#panel .wl{display:flex;align-items:center;gap:6px;padding:2px 0}
+#panel .wl span{flex:1;word-break:break-all}
+#potree_render_area.picking canvas{cursor:crosshair}
+#wpPick{position:fixed;z-index:30;display:none;width:280px;background:rgba(18,22,26,.96);color:#e6eaee;border:1px solid #ff40ff;border-radius:8px;padding:8px 10px;
+  font:13px/1.45 system-ui,-apple-system,"Noto Sans KR",sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.45)}
+#wpPick .help{color:#9aa7b2;font-size:12px;margin:2px 0 6px}
+#wpPick button{display:block;width:100%;text-align:left;margin:3px 0;background:#2a323a;color:#dfe6ec;border:1px solid #3a444e;border-radius:6px;padding:5px 8px;font:12px system-ui;cursor:pointer}
+#wpPick button.on{background:#5a2160;border-color:#ff40ff}
 .potree_annotation{font-size:11px}
 </style>
 </head>
@@ -55,6 +67,7 @@
   <header><b>__TITLE__</b><button id="bTop" title="위에서 보기">Top</button><button id="bFit" title="전체 보기">Fit</button><button id="bMin" title="패널 접기">–</button></header>
   <section id="sMain"></section>
   <section id="sGraph"></section>
+  <section id="sWp"></section>
   <section id="sLoco"></section>
   <section id="sView"></section>
 </div>
@@ -130,11 +143,20 @@ if (OV.objects.length) {
   OV.objects.forEach(o => addAnn("objects", o.c, o.tag, `${terr[o.c.join(",")] ? "on " + terr[o.c.join(",")] + " · " : ""}${o.n || 0} detections`));
 }
 if (OV.edges.length) group("edges").add(lines(OV.edges.map(e => [e.a, e.b]), 0xffd23c, 0.85));
+// 매핑 경로 (키프레임 궤적) + 로봇 웨이포인트 (paths/<맵>_forward.txt 와 같은 점, 0 = 출발)
+const WP = OV.waypoints || [], PATH = OV.path || [];
+if (PATH.length > 1) {
+  const g = group("path"); g.add(lines(PATH.slice(1).map((p, i) => [PATH[i], p]), 0xff3df0, 1.0));
+  const s = 0.35, cross = [];
+  WP.forEach(([x, y, z]) => cross.push([[x - s, y, z], [x + s, y, z]], [[x, y - s, z], [x, y + s, z]], [[x, y, z - s], [x, y, z + s]]));
+  g.add(lines(cross, 0xffffff, 1.0));
+}
+const wpAnn = WP.map((p, i) => { const a = new Potree.Annotation({position: p, title: String(i)}); a.visible = false; viewer.scene.annotations.add(a); return a; });
 
 // ── 패널 ──
 const $id = id => document.getElementById(id);
 const state = {main: true, mainAttr: "classification", loc: false, loco: false, locoAttr: "rgba", nav: false, navAttr: "rgba",
-               places: false, portals: false, objects: false, objLabels: false, edges: false, raw: false};
+               places: false, portals: false, objects: false, objLabels: false, edges: false, raw: false, path: false, wpLabels: false};
 if (!L.main || !L.main.semantic) state.mainAttr = "elevation";
 function chk(key, text, n, enabled = true, cls = "") {
   return `<label class="${enabled ? "" : "dis"} ${cls}"><input type="checkbox" data-k="${key}" ${state[key] ? "checked" : ""} ${enabled ? "" : "disabled"}>${text}<span class="n">${n ?? ""}</span></label>`;
@@ -153,7 +175,235 @@ $id("sGraph").innerHTML = `<h3>Graphs on main map</h3>` +
   chk("portals", "Topology: portals ↔ places", OV.portals.length, OV.portals.length > 0) +
   chk("objects", "3D scene graph: objects", OV.objects.length, OV.objects.length > 0) +
   chk("objLabels", "3D scene graph: object labels", "", OV.objects.length > 0, "sub") +
-  chk("edges", "3D scene graph: relations", nObjEdges, nObjEdges > 0);
+  chk("edges", "3D scene graph: relations", nObjEdges, nObjEdges > 0) +
+  chk("path", "Mapping path + robot waypoints", PATH.length > 1 ? `${WP.length} waypoints` : "", PATH.length > 1) +
+  chk("wpLabels", "Waypoint numbers", "", PATH.length > 1, "sub");
+// ── 웨이포인트 찍기: 지도 점 위에만, 로봇이 갈 수 있는 면(walkable.bin) 중에서 → 저장 → 로봇 패키지 paths/<이름>_forward|reverse.txt ──
+// walkable.bin = scripts/package/walkable_surface.py (nav3d 기준 근사: 위 0.03–0.75 m 빔 · 몸통 자리 · 받침 · 매핑 경로와 이어짐 · 장애물 라벨 제외).
+// 화면 클릭은 2D 라서 그 화소 뒤로 여러 높이의 면(다리 위·아래, 층)이 겹칠 수 있다 → 높이별로 묶어 여러 개면 고르게 한다.
+// 저장은 포털(/api/maps/<세션>/waypoints)이 compiled/waypoints/<이름>.json 에 씀 (서버도 면 위 점인지 다시 검사). 포털 없이 열었으면 텍스트 복사만.
+const SESSION = decodeURIComponent((location.pathname.match(/\/output\/([^/]+)\/compiled\/potree\//) || [])[1] || "");
+const API = SESSION && location.protocol.startsWith("http") ? `/api/maps/${encodeURIComponent(SESSION)}/waypoints` : "";
+const DRAFT = `wp_draft:${SESSION}`, LABEL_RE = /^[A-Za-z0-9_-]{1,48}$/, ON_TOL = 0.03, LEVEL_GAP = 1.0;
+const ed = {on: false, pts: [], label: "", sel: -1, hist: [], saved: [], packages: [], max: 255, msg: "", msgCls: "", showWalk: true, pick: null};
+try { const d = JSON.parse(localStorage.getItem(DRAFT) || "null"); if (d) { ed.pts = d.pts || []; ed.label = d.label || ""; } } catch (_) {}
+const edGroup = new THREE.Group(); viewer.scene.scene.add(edGroup); let edAnn = [], pickAnn = [];
+const dist2 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const esc = t => String(t).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+// 갈 수 있는 면 점
+const WK = {state: "none", n: 0};
+function wkLoad() {
+  if (WK.ready) return WK.ready;
+  WK.state = "loading";
+  return WK.ready = (async () => {
+    try {
+      const mr = await fetch("walkable.json", {cache: "no-store"}); if (!mr.ok) throw new Error("no walkable.json");
+      const meta = await mr.json(), buf = await (await fetch("walkable.bin", {cache: "no-store"})).arrayBuffer();
+      const n = Math.floor(buf.byteLength / 13), dv = new DataView(buf), pts = new Float32Array(n * 3), cls = new Uint8Array(n), grid = new Map();
+      for (let i = 0; i < n; i++) {
+        const o = i * 13; pts[3 * i] = dv.getFloat32(o, true); pts[3 * i + 1] = dv.getFloat32(o + 4, true); pts[3 * i + 2] = dv.getFloat32(o + 8, true); cls[i] = dv.getUint8(o + 12);
+        const k = Math.floor(pts[3 * i]) * 100003 + Math.floor(pts[3 * i + 1]); let l = grid.get(k); if (!l) grid.set(k, l = []); l.push(i);
+      }
+      const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pts, 3));
+      const obj = new THREE.Points(g, new THREE.PointsMaterial({color: 0x29b6ff, size: 2, sizeAttenuation: false, transparent: true, opacity: 0.55}));
+      obj.visible = false; viewer.scene.scene.add(obj);
+      Object.assign(WK, {state: "ok", n, pts, cls, grid, obj, names: meta.classes || [], meta});
+    } catch (e) { WK.state = "missing"; }
+    edDraw();
+  })();
+}
+const wkP = i => [WK.pts[3 * i], WK.pts[3 * i + 1], WK.pts[3 * i + 2]];
+const wkName = i => WK.cls[i] === 255 ? "LiDAR" : (WK.names[WK.cls[i]] || "other");
+function wkNear(q, rxy, zlo, zhi) {     // q 둘레 rxy(m) · 높이 q.z+zlo ~ q.z+zhi 안의 면 점 중 xy 로 가장 가까운 것
+  let best = -1, bd = rxy;
+  const r = Math.ceil(rxy);
+  for (let gx = Math.floor(q[0]) - r; gx <= Math.floor(q[0]) + r; gx++) for (let gy = Math.floor(q[1]) - r; gy <= Math.floor(q[1]) + r; gy++) {
+    for (const i of WK.grid.get(gx * 100003 + gy) || []) {
+      const dz = WK.pts[3 * i + 2] - q[2]; if (dz < zlo || dz > zhi) continue;
+      const d = Math.hypot(WK.pts[3 * i] - q[0], WK.pts[3 * i + 1] - q[1]); if (d <= bd) { bd = d; best = i; }
+    }
+  }
+  return best;
+}
+const onWalk = q => WK.state !== "ok" || wkNear(q, ON_TOL, -ON_TOL, ON_TOL) >= 0;
+function wkCandidates(mx, my, R) {      // 화면 (mx,my) 둘레 R px 에 보이는 면 점 → 겹친 층별로 하나씩 (카메라에서 가까운 순)
+  const cam = viewer.scene.getActiveCamera(); cam.updateMatrixWorld();
+  const M = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).elements;
+  const c = viewer.renderer.domElement, W = c.clientWidth, H = c.clientHeight, p = WK.pts, hit = [];
+  for (let i = 0; i < WK.n; i++) {
+    const x = p[3 * i], y = p[3 * i + 1], z = p[3 * i + 2], w = M[3] * x + M[7] * y + M[11] * z + M[15];
+    if (w <= 0) continue;
+    const sx = ((M[0] * x + M[4] * y + M[8] * z + M[12]) / w + 1) / 2 * W; if (Math.abs(sx - mx) > R) continue;
+    const sy = (1 - (M[1] * x + M[5] * y + M[9] * z + M[13]) / w) / 2 * H; const d = Math.hypot(sx - mx, sy - my);
+    if (d <= R) hit.push({i, d, z, depth: w});
+  }
+  if (!hit.length) return [];
+  // 같은 화소에 정말 겹친 것만 다른 후보로: 클릭에 가장 가까운 점 d0 기준 d0+4 px 안, 높이가 LEVEL_GAP m 넘게 벌어진 층
+  // (위에서 볼 때 바로 옆 화단 턱·벤치처럼 조금 높은 면은 후보로 묻지 않는다)
+  const d0 = Math.min(...hit.map(h => h.d)), near = hit.filter(h => h.d <= d0 + 4);
+  near.sort((a, b) => a.z - b.z); const lv = [];
+  for (const h of near) { const L = lv[lv.length - 1]; if (L && h.z - L.zmax <= LEVEL_GAP) { L.zmax = h.z; if (h.d < L.best.d) L.best = h; } else lv.push({zmax: h.z, best: h}); }
+  return lv.map(L => ({i: L.best.i, pos: wkP(L.best.i), depth: L.best.depth})).sort((a, b) => a.depth - b.depth);
+}
+function edStats() {
+  const seg = ed.pts.slice(1).map((p, i) => dist2(ed.pts[i], p));
+  return {len: seg.reduce((a, b) => a + b, 0), min: seg.length ? Math.min(...seg) : 0, max: seg.length ? Math.max(...seg) : 0};
+}
+const cross = (P, s) => { const o = []; P.forEach(([x, y, z]) => o.push([[x - s, y, z], [x + s, y, z]], [[x, y - s, z], [x, y + s, z]], [[x, y, z], [x, y, z + 2.5 * s]])); return o; };
+function edDraw() {
+  for (const c of [...edGroup.children]) { edGroup.remove(c); c.geometry.dispose(); c.material.dispose(); }
+  const bad = ed.pts.map(q => !onWalk(q));
+  if (ed.pts.length > 1) {                       // 선은 WebGL 에서 1 px 라 잘 안 보여서 0.25 m 마다 점도 찍는다
+    edGroup.add(lines(ed.pts.slice(1).map((p, i) => [ed.pts[i], p]), 0xffa000, 1.0));
+    const dots = [];
+    ed.pts.slice(1).forEach((b, i) => { const a = ed.pts[i], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 0.25)); for (let k = 0; k < n; k++) dots.push(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n, a[2] + (b[2] - a[2]) * k / n + 0.05); });
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(dots), 3));
+    const o = new THREE.Points(g, new THREE.PointsMaterial({color: 0xffa000, size: 5, sizeAttenuation: false, depthTest: false})); o.renderOrder = 11; edGroup.add(o);
+  }
+  const good = ed.pts.filter((_, i) => !bad[i]), badP = ed.pts.filter((_, i) => bad[i]);
+  if (good.length) edGroup.add(lines(cross(good, 0.4), 0xffd080, 1.0));
+  if (badP.length) edGroup.add(lines(cross(badP, 0.7), 0xff2020, 1.0));
+  if (ed.sel >= 0 && ed.pts[ed.sel]) edGroup.add(lines(cross([ed.pts[ed.sel]], 0.9), 0xffffff, 1.0));
+  if (ed.pick) ed.pick.c.forEach((c, k) => edGroup.add(lines(cross([c.pos], k === ed.pick.hover ? 1.4 : 0.8), k === ed.pick.hover ? 0xffffff : 0xff40ff, 1.0)));
+  edAnn.forEach(a => viewer.scene.annotations.remove(a)); pickAnn.forEach(a => viewer.scene.annotations.remove(a));
+  edAnn = ed.pts.map((p, i) => { const a = new Potree.Annotation({position: [p[0], p[1], p[2] + 0.8], title: (i === 0 ? "S" : String(i)) + (bad[i] ? " ✕" : "")}); viewer.scene.annotations.add(a); return a; });
+  pickAnn = ed.pick ? ed.pick.c.map((c, k) => { const a = new Potree.Annotation({position: [c.pos[0], c.pos[1], c.pos[2] + 1.6], title: `후보 ${k + 1}`}); viewer.scene.annotations.add(a); return a; }) : [];
+  if (WK.obj) WK.obj.visible = ed.on && ed.showWalk;
+  try { localStorage.setItem(DRAFT, JSON.stringify({pts: ed.pts, label: ed.label})); } catch (_) {}
+  edPanel(bad); pickPanel();
+}
+function edPush() { ed.hist.push(JSON.stringify(ed.pts)); if (ed.hist.length > 200) ed.hist.shift(); }
+function edPanel(bad = ed.pts.map(q => !onWalk(q))) {
+  const st = edStats(), n = ed.pts.length, nb = bad.filter(Boolean).length;
+  const warn = [];
+  if (WK.state === "missing") warn.push("이 지도에는 갈 수 있는 면 자료(walkable.bin)가 없어 지도 점 아무 곳에나 찍힙니다 — potree_export.py --page-only 로 만드세요");
+  if (nb) warn.push(`갈 수 있는 면 밖 점 ${nb} 개 (빨간 ✕: ${bad.map((b, i) => b ? (i === 0 ? "S" : i) : null).filter(x => x !== null).slice(0, 12).join(", ")}) — 옮기거나 지워야 저장됩니다`);
+  if (n > ed.max) warn.push(`${n} 개 — 로봇은 ${ed.max} 개까지`);
+  if (n > 1 && st.min < 1.0) warn.push(`간격 ${st.min.toFixed(1)} m 인 곳이 있음 (너무 가까움)`);
+  if (st.max > 15) warn.push(`간격 ${st.max.toFixed(0)} m 인 곳이 있음 (멀면 중간에 장애물을 못 피할 수 있음)`);
+  const wk = WK.state === "ok" ? `갈 수 있는 면 ${fmt(WK.n)} 점` : WK.state === "loading" ? "갈 수 있는 면 읽는 중…" : "";
+  $id("sWp").innerHTML = `<h3>Waypoints · 직접 찍기</h3>
+    <div class="row"><button id="wOn" class="${ed.on ? "act" : ""}">${ed.on ? "찍는 중 (끄기)" : "찍기 시작"}</button><button id="wUndo" ${ed.hist.length ? "" : "disabled"}>되돌리기</button><button id="wRev" ${n > 1 ? "" : "disabled"}>역순</button><button id="wClr" ${n ? "" : "disabled"}>지우기</button></div>
+    ${ed.on ? `<label><input type="checkbox" id="wWalk" ${ed.showWalk ? "checked" : ""}><span class="sw" style="background:#29b6ff"></span>갈 수 있는 면 보기 (파랑)<span class="n">${wk}</span></label>` : ""}
+    <div class="help" style="margin-top:4px">${ed.on ? "<b>클릭</b> 점 추가 (파란 면 위만) · 겹친 층이 있으면 <b>후보 중 고르기</b> · <b>Shift+클릭</b> 가장 가까운 구간에 끼워넣기 · 기존 점 <b>클릭</b> 선택 → 다른 곳 클릭으로 옮기기 · <b>Delete</b> 삭제 · <b>Ctrl+Z</b> 되돌리기" : "S = 출발. 점은 지도 점 중 로봇이 갈 수 있는 면 위에만 찍힙니다. 저장하면 로봇 패키지 paths/ 에 정방향·역방향 파일로 들어갑니다."}</div>
+    <div class="row" style="margin-top:4px"><span class="n" style="margin:0">${n} 점 · ${st.len.toFixed(0)} m${n > 1 ? ` · 간격 ${st.min.toFixed(1)}–${st.max.toFixed(1)} m` : ""}</span>${ed.sel >= 0 ? `<button id="wDel">점 ${ed.sel} 삭제</button>` : ""}</div>
+    ${warn.map(w => `<div class="warn">⚠ ${esc(w)}</div>`).join("")}
+    <div class="row"><input type="text" id="wLabel" placeholder="경로 이름 (영문·숫자·_·-)" value="${esc(ed.label)}"><button id="wSave" ${n && API && !nb ? "" : "disabled"}>저장</button></div>
+    <div class="row"><button id="wFromAuto" ${WP.length ? "" : "disabled"}>매핑 경로 웨이포인트 가져오기</button><button id="wCopy" ${n ? "" : "disabled"}>텍스트 복사</button></div>
+    ${ed.msg ? `<div class="${ed.msgCls}">${esc(ed.msg)}</div>` : ""}
+    ${!API ? `<div class="warn">포털(http://localhost:9092)로 열어야 저장됩니다. 지금은 텍스트 복사만.</div>` : ""}
+    ${ed.saved.length ? `<h3 style="margin-top:8px">저장된 경로 → 로봇 패키지에 포함</h3>` + ed.saved.map(j => `<div class="wl"><span>${esc(j.label)} <span class="n">${j.points.length} 점</span></span><button data-wload="${esc(j.label)}">편집</button><button data-wdel="${esc(j.label)}">삭제</button></div>`).join("") : ""}`;
+}
+// 후보 고르기 창 (클릭 자리 옆)
+const pickBox = document.createElement("div"); pickBox.id = "wpPick"; document.body.appendChild(pickBox);
+function pickPanel() {
+  if (!ed.pick) { pickBox.style.display = "none"; return; }
+  const {c, x, y} = ed.pick;
+  pickBox.innerHTML = `<b>이 자리에 갈 수 있는 면이 ${c.length} 층 겹쳐 있어요</b><div class="help">고르세요 (카메라에서 가까운 순) · Esc 취소</div>` +
+    c.map((q, k) => `<button data-pk="${k}" class="${k === ed.pick.hover ? "on" : ""}">후보 ${k + 1} · 높이 ${q.pos[2].toFixed(2)} m · ${esc(wkName(q.i))}</button>`).join("") + `<button data-pk="-1">취소</button>`;
+  pickBox.style.display = "block";
+  pickBox.style.left = Math.min(x + 14, innerWidth - 300) + "px"; pickBox.style.top = Math.min(y + 14, innerHeight - pickBox.offsetHeight - 10) + "px";
+}
+pickBox.addEventListener("mouseover", e => { const b = e.target.closest("button[data-pk]"); if (b && ed.pick && ed.pick.hover !== +b.dataset.pk) { ed.pick.hover = +b.dataset.pk; edDraw(); } });
+pickBox.addEventListener("click", e => {
+  const b = e.target.closest("button[data-pk]"); if (!b || !ed.pick) return;
+  const k = +b.dataset.pk, pk = ed.pick; ed.pick = null;
+  if (k >= 0) place(pk.c[k].pos, pk.shift); else edDraw();
+});
+function edMsg(t, cls = "ok") { ed.msg = t; ed.msgCls = cls; edPanel(); }
+async function edApi(url, body) {
+  const h = {"Content-Type": "application/json"}; let t = null; try { t = localStorage.getItem("portal_token"); } catch (_) {}
+  if (t) h["X-Portal-Token"] = t;
+  let r = await fetch(url, body === undefined ? {} : {method: "POST", headers: h, body: JSON.stringify(body)});
+  if (r.status === 401) { t = prompt("포털 토큰을 입력하세요"); if (!t) throw new Error("토큰 필요"); try { localStorage.setItem("portal_token", t); } catch (_) {} h["X-Portal-Token"] = t; r = await fetch(url, {method: "POST", headers: h, body: JSON.stringify(body)}); }
+  const j = await r.json(); if (!r.ok || j.error) throw new Error(j.error || r.status); return j;
+}
+async function edLoad() {
+  if (!API) { edPanel(); return; }
+  try { const j = await edApi(API); ed.saved = j.paths; ed.packages = j.packages; ed.max = j.max_points; } catch (e) { ed.msg = `목록 읽기 실패: ${e.message}`; ed.msgCls = "warn"; }
+  edPanel();
+}
+function screenOf(p) {
+  const v = new THREE.Vector3(...p).project(viewer.scene.getActiveCamera()), c = viewer.renderer.domElement;
+  return v.z > 1 ? null : [(v.x + 1) / 2 * c.clientWidth, (1 - v.y) / 2 * c.clientHeight];
+}
+function place(pos, shift) {
+  const q = pos.map(v => Math.round(v * 1000) / 1000);
+  edPush(); ed.msg = "";
+  if (ed.sel >= 0) { ed.pts[ed.sel] = q; ed.sel = -1; }
+  else if (shift && ed.pts.length > 1) {
+    let best = 0, cost = Infinity;
+    for (let i = 0; i < ed.pts.length - 1; i++) { const c = dist2(ed.pts[i], q) + dist2(q, ed.pts[i + 1]) - dist2(ed.pts[i], ed.pts[i + 1]); if (c < cost) { cost = c; best = i + 1; } }
+    ed.pts.splice(best, 0, q);
+  } else ed.pts.push(q);
+  edDraw();
+}
+let downAt = null;
+viewer.renderer.domElement.addEventListener("pointerdown", e => { downAt = [e.clientX, e.clientY, performance.now()]; });
+viewer.renderer.domElement.addEventListener("pointerup", e => {
+  if (!ed.on || e.button !== 0 || !downAt) return;
+  const [x0, y0, t0] = downAt; downAt = null;
+  if (Math.hypot(e.clientX - x0, e.clientY - y0) > 5 || performance.now() - t0 > 500) return;   // 끌기(회전·이동)는 무시
+  if (ed.pick) { ed.pick = null; edDraw(); return; }                                           // 고르기 창 밖 클릭 = 취소
+  const r = viewer.renderer.domElement.getBoundingClientRect(), m = {x: e.clientX - r.left, y: e.clientY - r.top};
+  const hit = ed.pts.findIndex(p => { const s = screenOf(p); return s && Math.hypot(s[0] - m.x, s[1] - m.y) < 12; });
+  if (hit >= 0 && !e.shiftKey) { ed.sel = ed.sel === hit ? -1 : hit; edDraw(); return; }
+  if (WK.state === "ok") {
+    let c = wkCandidates(m.x, m.y, 8); if (!c.length) c = wkCandidates(m.x, m.y, 20);
+    if (!c.length) { edMsg("여기는 로봇이 갈 수 있는 면이 아닙니다 — 파란 점 위를 클릭하세요", "warn"); return; }
+    if (c.length === 1) { place(c[0].pos, e.shiftKey); return; }
+    ed.pick = {c, x: e.clientX, y: e.clientY, hover: 0, shift: e.shiftKey}; edDraw(); return;
+  }
+  const pcs = viewer.scene.pointclouds.filter(pc => pc.visible);                                // 면 자료가 없는 옛 지도: 보이는 지도 점
+  const I = Potree.Utils.getMousePointCloudIntersection(m, viewer.scene.getActiveCamera(), viewer, pcs, {pickClipped: false});
+  if (!I) { edMsg("거기엔 점이 없습니다 — 보이는 점 위를 클릭하세요", "warn"); return; }
+  place([I.location.x, I.location.y, I.location.z], e.shiftKey);
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && ed.pick) { ed.pick = null; edDraw(); return; }
+  if (!ed.on || e.target.tagName === "INPUT") return;
+  if ((e.key === "Delete" || e.key === "Backspace") && ed.sel >= 0) { edPush(); ed.pts.splice(ed.sel, 1); ed.sel = -1; edDraw(); e.preventDefault(); }
+  if (e.key === "z" && (e.ctrlKey || e.metaKey) && ed.hist.length) { ed.pts = JSON.parse(ed.hist.pop()); ed.sel = -1; edDraw(); e.preventDefault(); }
+  if (e.key === "Escape") { ed.sel = -1; edDraw(); }
+});
+$id("sWp").addEventListener("input", e => { if (e.target.id === "wLabel") { ed.label = e.target.value.trim(); try { localStorage.setItem(DRAFT, JSON.stringify({pts: ed.pts, label: ed.label})); } catch (_) {} } });
+$id("sWp").addEventListener("change", e => { if (e.target.id === "wWalk") { ed.showWalk = e.target.checked; edDraw(); } });
+$id("sWp").addEventListener("click", async e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.id === "wOn") { ed.on = !ed.on; ed.sel = -1; ed.pick = null; $id("potree_render_area").classList.toggle("picking", ed.on); if (ed.on) wkLoad(); edDraw(); }
+  if (b.id === "wUndo" && ed.hist.length) { ed.pts = JSON.parse(ed.hist.pop()); ed.sel = -1; edDraw(); }
+  if (b.id === "wRev") { edPush(); ed.pts.reverse(); edDraw(); }
+  if (b.id === "wClr" && confirm("찍은 점을 모두 지울까요? (되돌리기 가능)")) { edPush(); ed.pts = []; ed.sel = -1; edDraw(); }
+  if (b.id === "wDel" && ed.sel >= 0) { edPush(); ed.pts.splice(ed.sel, 1); ed.sel = -1; edDraw(); }
+  if (b.id === "wFromAuto") {
+    if (ed.pts.length && !confirm("지금 찍은 점을 매핑 경로 웨이포인트로 바꿀까요? (되돌리기 가능)")) return;
+    await wkLoad(); edPush(); let miss = 0;
+    // 키프레임은 라이다 높이 → 그 아래 0.1–1.6 m, 1 m 안의 갈 수 있는 면 점으로 내린다
+    ed.pts = WP.map(p => { if (WK.state !== "ok") return [...p]; const i = wkNear(p, 1.0, -1.6, -0.1); if (i < 0) { miss++; return [...p]; } return wkP(i).map(v => Math.round(v * 1000) / 1000); });
+    ed.sel = -1; edDraw(); if (miss) edMsg(`${miss} 개는 아래에 갈 수 있는 면을 못 찾았습니다 (빨간 ✕)`, "warn");
+  }
+  if (b.id === "wCopy") {
+    const frame = ed.packages.length ? ed.packages[ed.packages.length - 1].split("/").pop() : SESSION;
+    const txt = ed.pts.map(p => `${frame} ${p[0].toFixed(3)} ${p[1].toFixed(3)} 0 0 0 0`).join("\n") + "\n";
+    try { await navigator.clipboard.writeText(txt); edMsg(`복사됨 (${ed.pts.length} 줄, frame '${frame}') — 로봇 log/map/<맵>/paths/<이름>.txt 로`); } catch (_) { prompt("복사하세요", txt); }
+  }
+  if (b.id === "wSave") {
+    if (!LABEL_RE.test(ed.label)) { edMsg("경로 이름: 영문·숫자·_·- 만 (48자 이하)", "warn"); return; }
+    if (ed.saved.some(j => j.label === ed.label) && !confirm(`'${ed.label}' 을(를) 덮어쓸까요?`)) return;
+    try {
+      const j = await edApi(API, {label: ed.label, points: ed.pts}); ed.saved = j.paths; ed.packages = j.packages;
+      edMsg(`저장됨: ${ed.label} (${ed.pts.length} 점). ` + (j.updated_packages.length ? `기존 로봇 패키지 ${j.updated_packages.map(d => d.split("/").pop()).join(", ")} 의 paths/ 도 갱신. ` : "") + "다음 Deploy to robot 때 같이 들어갑니다.");
+    } catch (err) { edMsg(`저장 실패: ${err.message}`, "warn"); }
+  }
+  if (b.dataset.wload) { const j = ed.saved.find(x => x.label === b.dataset.wload); if (j) { edPush(); ed.pts = j.points.map(p => [...p]); ed.label = j.label; ed.sel = -1; edDraw(); } }
+  if (b.dataset.wdel && confirm(`'${b.dataset.wdel}' 경로를 지울까요? 로봇 패키지에서도 빠집니다.`)) {
+    try { const j = await edApi(`${API}/${encodeURIComponent(b.dataset.wdel)}/delete`, {}); ed.saved = j.paths; ed.packages = j.packages; edMsg(`삭제됨: ${b.dataset.wdel}`); }
+    catch (err) { edMsg(`삭제 실패: ${err.message}`, "warn"); }
+  }
+});
+if (ed.pts.length) wkLoad();
+edDraw(); edLoad();
+window.__wp = {ed, WK, wkLoad, wkCandidates, place};
 $id("sLoco").innerHTML = `<h3>② Locomotion map · ${L.loco ? (L.loco.res * 100).toFixed(1) : "–"} cm</h3>` +
   chk("loco", "Locomotion map cells", fmt(L.loco && L.loco.points), !!L.loco) +
   (L.loco ? seg("locoAttr", [["rgba", "Source"], ["elevation", "Height"]]) + `<div class="cls">${Object.entries(L.loco.source_colors || {}).map(([k, c]) => `<label class="dis"><span class="sw" style="background:rgb(${c})"></span>${k}<span class="n">${fmt(L.loco.sources[k])}</span></label>`).join("")}</div>` : "") +
@@ -168,7 +418,8 @@ function syncAll() {
     if (name === "loco") pc.material.activeAttributeName = state.locoAttr;
     if (name === "nav") pc.material.activeAttributeName = state.navAttr;
   }
-  for (const k of ["portals", "objects", "edges"]) if (groups[k]) groups[k].visible = state[k];
+  for (const k of ["portals", "objects", "edges", "path"]) if (groups[k]) groups[k].visible = state[k];
+  wpAnn.forEach(a => a.visible = state.path && state.wpLabels);
   ann.places.forEach(a => a.visible = state.places);
   ann.objects.forEach(a => a.visible = state.objLabels);
   document.querySelectorAll("input[data-k]").forEach(el => { el.checked = !!state[el.dataset.k]; });          // 패널 표시도 상태에 맞춤

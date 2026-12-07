@@ -3,6 +3,7 @@
 - /                         포털 페이지 (세션 카드: 데이터셋·로그·통계·rerun 링크·영상 자동재생·빌드 로그)
 - /api/maps                 output/*/compiled/map_manifest.json 스캔 → JSON
 - /api/log/<name>           빌드 로그 tail
+- /api/maps/<name>/waypoints  Potree 뷰어에서 찍은 웨이포인트 (GET 목록 · POST {label, points} 저장 · POST …/waypoints/<label>/delete)
 - 그 외 경로                저장소 파일 서빙 (CORS) — rerun 뷰어가 .rrd 를 여기서 받는다 (rrd_http.py 대체)
 사용: python tools/map_portal.py [저장소 루트=이 파일의 상위] [포트=9092]
 """
@@ -291,6 +292,34 @@ def start_deploy(args, key, password):
         job.update(rc=p.wait(), done=True)
     threading.Thread(target=pump, daemon=True).start(); return jid
 
+def refresh_package_paths(root, log):
+    """사용자 웨이포인트를 바꾼 뒤, 이미 만들어 둔 로봇 패키지 폴더(compiled/export/robot/<이름>/)의 paths/ 도 맞춘다.
+    (포털 'Deploy to robot' 은 패키지를 새로 만들어서 어차피 들어가지만, 터미널에서 tools/deploy_robot_map.sh <폴더> 로 바로 보낼 때를 위해)
+    zip 은 다시 만들지 않는다 — 폴더를 보내거나 패키지를 다시 만들 것."""
+    from package import auto_waypoints as AW
+    done = []
+    for d in sorted(glob.glob(os.path.join(root, "compiled", "export", "robot", "*", ""))):
+        d = d.rstrip(os.sep); name = os.path.basename(d); mi = os.path.join(d, "map_info.json")
+        if name.startswith(".") or not os.path.isfile(os.path.join(d, name + ".pcd")) or not os.path.isfile(mi): continue
+        info = json.load(open(mi))
+        for u in info.get("user_waypoints") or []:            # 예전에 넣은 사용자 경로 파일을 지우고 다시 쓴다 (지운 경로도 반영)
+            for f in u.get("files") or []:
+                fp = os.path.realpath(os.path.join(d, f))
+                if fp.startswith(os.path.join(os.path.realpath(d), "paths") + os.sep) and os.path.isfile(fp): os.remove(fp)
+        info["user_waypoints"] = AW.write_user_paths(d, name, root, log)
+        tmp = mi + ".tmp"; json.dump(info, open(tmp, "w"), ensure_ascii=False, indent=1); os.replace(tmp, mi)
+        if os.getuid() == 0:
+            st = os.stat(ROOT)
+            for base, _, files in os.walk(os.path.join(d, "paths")):
+                for f in files: os.chown(os.path.join(base, f), st.st_uid, st.st_gid)
+            os.chown(mi, st.st_uid, st.st_gid)
+        done.append(os.path.relpath(d, ROOT))
+    return done
+def user_paths_reply(root, extra=None):
+    from package import auto_waypoints as AW
+    pk = [os.path.relpath(os.path.dirname(p), ROOT) for p in sorted(glob.glob(os.path.join(root, "compiled", "export", "robot", "*", "map_info.json")))]
+    return {"paths": AW.load_user_paths(root), "packages": pk, "max_points": AW.MAX_SERVICE_WAYPOINTS, **(extra or {})}
+
 class H(http.server.SimpleHTTPRequestHandler):
     def deploy_block_reason(self):
         """웹에서 로봇에 넣기를 막는 이유 (공개 cloudflared 링크로 들어온 요청 등) — 빈 문자열이면 허용"""
@@ -405,6 +434,10 @@ class H(http.server.SimpleHTTPRequestHandler):
             if not os.path.exists(f): return self.send_json({"error": "no log"}, 404)
             lines = open(f, errors="replace").read().splitlines()[-200:]
             return self.send_json({"name": name, "lines": lines})
+        if p.startswith("/api/maps/") and p.endswith("/waypoints"):          # Potree 뷰어에서 찍은 사용자 웨이포인트 목록
+            name = os.path.basename(p[len("/api/maps/"):-len("/waypoints")]); root = os.path.join(OUT, name)
+            if not os.path.isdir(os.path.join(root, "compiled")): return self.send_json({"error": "no map"}, 404)
+            return self.send_json(user_paths_reply(root))
         return self.serve_static()
     def serve_static(self):
         """정적 파일 + HTTP Range(206). Potree 2.0 뷰어는 octree.bin 을 노드마다 바이트 범위로 읽는다 (기본 핸들러는 Range 를 무시하고 전체를 보냄)."""
@@ -478,6 +511,29 @@ class H(http.server.SimpleHTTPRequestHandler):
             try: jid = start_deploy(args, target, password)
             except ValueError as e: return self.send_json({"error": str(e)}, 409)
             return self.send_json({"ok": True, "id": jid, "robot": target, "saved": bool(save and not robot)})
+        if p.startswith("/api/maps/") and "/waypoints" in p:   # 사용자 웨이포인트 저장 {label, points} · 삭제 /waypoints/<label>/delete
+            rest = p[len("/api/maps/"):]; name = os.path.basename(rest.split("/waypoints")[0]); root = os.path.join(OUT, name)
+            if not os.path.isdir(os.path.join(root, "compiled")): return self.send_json({"error": "no map"}, 404)
+            from package import auto_waypoints as AW
+            msgs = []
+            try:
+                if rest.endswith("/waypoints"):
+                    from package import walkable_surface as WS
+                    _, P = AW.check_user_path(body.get("label"), body.get("points"))
+                    bad = WS.off_surface(root, P)                     # 뷰어가 고른 점이 정말 갈 수 있는 면의 지도 점인지 (walkable.bin 없으면 검사 생략)
+                    if bad: return self.send_json({"error": f"갈 수 있는 면 밖의 점: {', '.join(str(i) for i in bad[:20])} 번 — 옮기거나 지우세요"}, 400)
+                    f = AW.save_user_path(root, body.get("label"), body.get("points"))
+                    if os.getuid() == 0: st = os.stat(ROOT); os.chown(f, st.st_uid, st.st_gid); os.chown(os.path.dirname(f), st.st_uid, st.st_gid)
+                elif rest.endswith("/delete"):
+                    label = rest.split("/waypoints/")[-1][:-len("/delete")]
+                    if not AW.LABEL_RE.fullmatch(label): return self.send_json({"error": "경로 이름"}, 400)
+                    f = os.path.join(AW.user_path_dir(root), f"{label}.json")
+                    if os.path.exists(f): os.remove(f)
+                else: return self.send_json({"error": "unknown"}, 404)
+                upd = refresh_package_paths(root, msgs.append)
+            except ValueError as e: return self.send_json({"error": str(e)}, 400)
+            except Exception as e: return self.send_json({"error": f"내부 오류: {e}"}, 500)
+            return self.send_json(user_paths_reply(root, {"ok": True, "updated_packages": upd, "log": msgs}))
         if p == "/api/datasets/rescan":
             _ds_cache["t"] = 0; return self.send_json({"datasets": scan_datasets()})
         return self.send_json({"error": "unknown"}, 404)

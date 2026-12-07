@@ -240,7 +240,7 @@ cat output/<결과 이름>/compiled/summary.json   # 메인 맵 점 수 · 의�
 노트북에서 직접 보기 (2.3 준비가 되어 있어야 함):
 
 ```bash
-docker exec -w /home/raion-seoul/offline-semantic-mapping offline-map bash tools/start_portal.sh   # 포털 http://localhost:9092 + rerun 웹 뷰어 :9091 (컨테이너 안, --network host)
+docker exec -w /home/geonwoo/offline-semantic-mapping offline-map bash tools/start_portal.sh   # 포털 http://localhost:9092 + rerun 웹 뷰어 :9091 (컨테이너 안, --network host)
 # 또는 호스트 venv 가 있으면: tools/start_portal.sh
 ```
 
@@ -270,6 +270,10 @@ rsync -av output/<결과 이름>/compiled/ <사용자>@<서버>:/home/gw.park/of
 ```
 
 `compiled/potree/` 도 같이 가므로 서버 포털에서도 Potree 를 바로 열 수 있다.
+Potree 패널 "Waypoints · 직접 찍기" 에서 찍어 저장한 경로는 `compiled/waypoints/<이름>.json` 에 있다 (같이 보내야 서버에서도 보임).
+로봇 패키지를 만들 때마다 `paths/<이름>_forward.txt · _reverse.txt` 로 들어간다. 저장은 포털(http)로 연 페이지에서만 된다.
+점은 `compiled/potree/walkable.bin`(갈 수 있는 면 점, `scripts/package/walkable_surface.py` — nav3d 기준 근사) 위에만 찍히고, 클릭 자리에 높이가 다른 면이 겹치면 후보 중에서 고른다. 서버도 저장 때 다시 검사한다.
+뷰어 UI 만 고쳤을 때 이미 만든 지도에 반영: `python scripts/package/potree_export.py <결과 이름> --page-only`.
 
 ## 7. 더 볼 것
 

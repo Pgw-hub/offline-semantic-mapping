@@ -99,7 +99,7 @@ tools/potree/fetch_viewer.sh        # Potree 1.8.2 웹 뷰어 (65 MB) → tools/
 
 ```
 # (a) 컨테이너 안에서 — 이미지에 rerun-sdk 0.16.1 뷰어가 있어 venv 가 필요 없다 (권장)
-docker exec -w /home/raion-seoul/offline-semantic-mapping offline-map bash tools/start_portal.sh   # 또는 container.sh shell 안에서 tools/start_portal.sh
+docker exec -w /home/geonwoo/offline-semantic-mapping offline-map bash tools/start_portal.sh   # 또는 container.sh shell 안에서 tools/start_portal.sh
 # (b) 호스트에서 — ~/.venvs/rerun 에 venv 를 만들어 둔다
 python3 -m venv ~/.venvs/rerun && ~/.venvs/rerun/bin/pip install -r requirements-geometry.txt
 tools/start_portal.sh

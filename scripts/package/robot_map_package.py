@@ -7,6 +7,11 @@
                           (옛 빌드: geometry_all_scans → 없으면 S 단계 스캔)
     <name>.txt            키프레임 궤적 (graph/keyframes_tum.txt, "stamp x y z qx qy qz qw") — lidar_slam 전역 위치추정 후보
     <name>_manifest.txt   map_id(새로 뽑음)·saved_at·voxel_size — lidar_slam 이 다시 줄이지 않게, GUI 가 옛 캐시를 쓰지 않게
+    paths/<name>_forward.txt, <name>_reverse.txt
+                          매핑 경로 웨이포인트 (키프레임 궤적을 7 m 마다, lidar_slam 이 맵 저장 때 쓰는 것과 같은 규칙 — auto_waypoints.py).
+                          로봇 GUI 지도 창 → 웨이포인트 불러오기 → 이 파일 → 바로 경로 주행
+    paths/<label>_forward.txt, <label>_reverse.txt
+                          Potree 뷰어에서 사용자가 찍어 저장한 경로 (원본 compiled/waypoints/<label>.json, 패키지를 다시 만들어도 들어감)
     voxel3d_tiles/        보행 지도 = compiled/locomotion/tiles (2.5 cm, 계단 보완까지 끝난 것). prior map controller 가
                           log/map/<SLAM 맵 이름>/voxel3d_tiles 를 자동으로 찾음. (옛 빌드: session_voxel3d*_tiles 변형 중 --tiles)
       map_id.txt          manifest 와 같은 map_id — 보행 지도가 이 위치추정 지도와 같은 좌표계·저장본이라는 표시 (prior_map 플러그인이 비교)
@@ -31,6 +36,7 @@ import os as _os, sys as _sys; _sys.path.insert(0, _os.path.abspath(_os.path.joi
 import argparse, glob, json, os, re, secrets, shutil, sys, time, zipfile
 import numpy as np
 from package.export_pcd import write_pcd
+from package.auto_waypoints import auto_waypoints, read_tum_xyz, write_paths, write_user_paths
 
 NAME_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 TILE_PRIORITY = ("locomotion", "stair_lidaronly", "stair", "lidaronly", "")   # auto: 계단 채움(LiDAR 만) → 계단 채움 → LiDAR 만 → 기본
@@ -176,6 +182,16 @@ def build(root, name, loc_voxel=0.25, tiles="auto", out=None, make_zip=False, lo
         kf = os.path.join(root, "graph", "keyframes_tum.txt")
         if os.path.exists(kf):
             shutil.copy(kf, os.path.join(tmp, f"{name}.txt")); log(f"키프레임 궤적 {name}.txt: {sum(1 for l in open(kf) if l.strip() and not l.startswith('#'))} 개")
+        waypoints = None
+        if os.path.exists(kf):
+            W, spacing, length = auto_waypoints(read_tum_xyz(kf))
+            if len(W):
+                write_paths(tmp, name, W)
+                waypoints = {"files": [f"paths/{name}_forward.txt", f"paths/{name}_reverse.txt"], "points": int(len(W)),
+                             "spacing_m": round(spacing, 3), "path_length_m": round(length, 1)}
+                log(f"웨이포인트 paths/{name}_forward|reverse.txt: {len(W)} 개, {spacing:.1f} m 간격, 경로 {length:.0f} m")
+        user_wp = write_user_paths(tmp, name, root, log)   # Potree 뷰어에서 찍은 경로 (compiled/waypoints/*.json)
+        for u in user_wp: log(f"사용자 웨이포인트 paths/{u['label']}_forward|reverse.txt: {u['points']} 개")
         map_id = secrets.token_hex(16)
         with open(os.path.join(tmp, f"{name}_manifest.txt"), "w") as f:
             f.write(f"map_id={map_id}\nsaved_at={time.strftime('%Y-%m-%dT%H:%M:%S')}\n" + (f"voxel_size={loc_voxel:g}\n" if loc_voxel > 0 else ""))
@@ -195,7 +211,7 @@ def build(root, name, loc_voxel=0.25, tiles="auto", out=None, make_zip=False, lo
                 "localization": {"file": f"{name}.pcd", "points": int(len(P)), "voxel_m": loc_voxel if loc_voxel > 0 else None, "from": src},
                 "locomotion": {"dir": "voxel3d_tiles", "variant": tkey or "default", "tiles": nt, "from": os.path.relpath(tdir, root),
                                "available_variants": sorted(k or "default" for k in tile_variants(root))},
-                "navigation3d": nav3d,
+                "navigation3d": nav3d, "waypoints": waypoints, "user_waypoints": user_wp,
                 "robot": f"<raisin 워크스페이스>/log/map/{name}/ 에 이 폴더 그대로. GUI Load Map → {name}"}
         json.dump(info, open(os.path.join(tmp, "map_info.json"), "w"), ensure_ascii=False, indent=1)
         shutil.rmtree(dst, ignore_errors=True); os.replace(tmp, dst)

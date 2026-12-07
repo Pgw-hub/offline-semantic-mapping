@@ -15,13 +15,14 @@
 뷰어 정적 파일은 tools/potree/viewer/{build,libs} (Potree 1.8.2, 없으면 tools/potree/fetch_viewer.sh), 변환기는 $POTREE_CONVERTER 또는 tools/potree/PotreeConverter/build/PotreeConverter (2.1.1; 노트북 이미지는 /opt/potree/PotreeConverter).
 """
 import os as _os, sys as _sys; _sys.path.insert(0, _os.path.abspath(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..")))  # scripts/ (패키지 import)
-import argparse, glob, json, os, shutil, struct, subprocess, sys, tempfile, time
+import argparse, glob, json, os, re, shutil, struct, subprocess, sys, tempfile, time
 import numpy as np
 
 CODE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # scripts/
 REPO = os.path.dirname(CODE)                                         # 저장소 루트 (tools/ · output/)
 sys.path.insert(0, CODE)
 from common import classdict as CD  # noqa: E402
+from package.auto_waypoints import auto_waypoints, read_tum_xyz  # noqa: E402
 
 CONVERTER = os.environ.get("POTREE_CONVERTER") or os.path.join(REPO, "tools", "potree", "PotreeConverter", "build", "PotreeConverter")   # 노트북 이미지는 환경변수로
 SRC_NAMES = {1: "LiDAR", 2: "depth fill", 3: "flat fill", 5: "stair fill"}                       # 5 = 계단 디딤판·앞면 채움 (voxel3d_stair_complete.py)
@@ -254,9 +255,13 @@ def layer_nav(comp, tmp):
     return [{"name": "nav", "path": "nav/metadata.json", "points": int(len(A)), "clearance_max_cm": float(A[:, 3].max() * 100)}]
 
 
-def overlays(comp):
-    """페이지에 내장할 겹쳐 그리기 자료: 토폴로지(장소·포털) + 3D scene graph(객체·엣지)."""
-    out = {"places": [], "portals": [], "objects": [], "edges": [], "terrain": []}
+def overlays(comp, root=None):
+    """페이지에 내장할 겹쳐 그리기 자료: 토폴로지(장소·포털) + 3D scene graph(객체·엣지) + 매핑 경로·웨이포인트."""
+    out = {"places": [], "portals": [], "objects": [], "edges": [], "terrain": [], "path": [], "waypoints": []}
+    kf = os.path.join(root, "graph", "keyframes_tum.txt") if root else ""
+    if os.path.exists(kf):   # 로봇 패키지 paths/<name>_forward.txt 와 같은 점 (auto_waypoints.py), 높이는 키프레임 실제 z
+        P = read_tum_xyz(kf); W, _, _ = auto_waypoints(P)
+        out["path"] = np.round(P, 3).tolist(); out["waypoints"] = np.round(W, 3).tolist()
     sp = os.path.join(comp, "nav3d", "nav3d_graph_summary.json")
     if os.path.exists(sp):
         S = json.load(open(sp))
@@ -307,7 +312,8 @@ def export_new(root, comp, want, raw_max, title):
     main_l = next((l for l in layers if l["name"] == "main"), None)
     if main_l:
         for g in legend: g["points"] = main_l["class_counts"].get(g["code"], 0)
-    ov = overlays(comp)
+    ov = overlays(comp, root)
+    walkable(root)
     page = PAGE2.replace("__TITLE__", title).replace("__LAYERS__", json.dumps(layers)).replace("__CLASSES__", json.dumps(cls)) \
                 .replace("__LEGEND__", json.dumps(legend)).replace("__OVERLAYS__", json.dumps(ov, separators=(",", ":")))
     open(os.path.join(comp, "potree", "index.html"), "w", encoding="utf-8").write(page)
@@ -315,13 +321,39 @@ def export_new(root, comp, want, raw_max, title):
     print(f"뷰어: output/{title}/compiled/potree/index.html ({len(layers)} 레이어, 겹쳐 그리기 {', '.join(f'{k} {len(v)}' for k, v in ov.items())})")
 
 
+def walkable(root, only_if_stale=False):
+    """웨이포인트 찍기용 갈 수 있는 면 점 (potree/walkable.bin) — 실패해도 뷰어는 만든다 (그때 뷰어는 지도 점 아무 곳에나 찍음)."""
+    f = os.path.join(root, "compiled", "potree", "walkable.bin"); src = os.path.join(root, "compiled", "nav3d", "navigation_map.pcd")
+    if only_if_stale and os.path.exists(f) and (not os.path.exists(src) or os.path.getmtime(f) >= os.path.getmtime(src)): return
+    try:
+        from package import walkable_surface; walkable_surface.build(root, log=lambda m: print("  walkable:", m))
+    except Exception as e: print(f"  walkable 실패 (웨이포인트 찍기는 지도 점 아무 곳에나): {e}")
+
+
+def refresh_page(root, comp, title):
+    """점 변환 없이 index.html 만 새 템플릿으로 다시 쓴다 (뷰어 UI 를 고쳤을 때 이미 빌드한 지도에 반영).
+    레이어·범례·분류 값은 기존 index.html 에서 그대로 가져오고, 겹쳐 그리기는 다시 계산한다."""
+    old = open(os.path.join(comp, "potree", "index.html"), encoding="utf-8").read()
+    def grab(pat):
+        m = re.search(pat, old, re.M)
+        if not m: sys.exit(f"기존 index.html 에서 '{pat}' 를 못 찾음 — 옛 형식 페이지는 전체 다시 만들기 (--page-only 없이)")
+        return m.group(1)
+    page = PAGE2.replace("__TITLE__", title).replace("__LAYERS__", grab(r"^const LAYERS = (.*);$")).replace("__CLASSES__", grab(r"^viewer\.setClassifications\((.*)\);$")) \
+                .replace("__LEGEND__", grab(r"^const LEGEND = (.*);$")).replace("__OVERLAYS__", json.dumps(overlays(comp, root), separators=(",", ":")))
+    open(os.path.join(comp, "potree", "index.html"), "w", encoding="utf-8").write(page)
+    walkable(root, only_if_stale=True)
+    print(f"뷰어 페이지만 다시 씀: output/{title}/compiled/potree/index.html")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("map"); ap.add_argument("--layers", default=None, help="새 빌드 기본 main,loco,nav,loc (raw 추가 가능) · 옛 빌드 기본 voxel3d,raw"); ap.add_argument("--raw-max", type=float, default=40e6)
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--page-only", action="store_true", help="점 변환 없이 index.html 만 새 템플릿으로 (새 구조 지도)")
     a = ap.parse_args()
     root = a.map if os.path.isabs(a.map) else os.path.join(REPO, "output", a.map)
     comp = os.path.join(root, "compiled"); os.makedirs(os.path.join(comp, "potree"), exist_ok=True)
+    if a.page_only: return refresh_page(root, comp, os.path.basename(os.path.normpath(root)))
     if not os.path.exists(CONVERTER): sys.exit(f"PotreeConverter 없음: {CONVERTER} (POTREE_CONVERTER 환경변수로 지정 가능)")
     title = os.path.basename(os.path.normpath(root))
     if os.path.isdir(os.path.join(comp, "main_map")):
