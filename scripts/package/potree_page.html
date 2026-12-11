@@ -40,16 +40,56 @@
 #panel .wl span{flex:1;word-break:break-all}
 #panel select{background:#12171b;color:#e6eaee;border:1px solid #3a444e;border-radius:5px;font:12px system-ui;padding:1px 3px;max-width:100%}
 #panel input[type=number]{background:#12171b;color:#e6eaee;border:1px solid #3a444e;border-radius:5px;font:12px system-ui;padding:1px 4px;width:64px}
-#panel .mlist{max-height:320px;overflow:auto;margin:4px 0;border:1px solid rgba(255,255,255,.06);border-radius:6px;padding:2px 4px}
-#panel .mpt{display:flex;align-items:center;gap:4px;padding:2px 0}
-#panel .mpt.sel{background:rgba(91,147,179,.22)}
-#panel .mchips{flex:1;display:flex;flex-wrap:wrap;gap:3px}
-#panel .chip{background:#33404b;border-radius:9px;padding:0 6px;font-size:11px;white-space:nowrap}
-#panel .chip a{margin-left:4px;color:#ff8a8a;cursor:pointer}
-#panel .mgo,#panel .madd{background:#232a31;color:#dfe6ec;border:1px solid #38424c;border-radius:5px;padding:0 6px;font:12px system-ui;cursor:pointer;min-width:24px}
-#panel .mseg{display:flex;align-items:center;gap:4px;margin:0 0 0 12px;padding:1px 0 1px 8px;border-left:2px solid #4a5560;font-size:12px}
-#panel .mform{display:flex;align-items:center;gap:4px;margin:2px 0 4px 28px}
-#panel .mform button{background:#2a323a;color:#dfe6ec;border:1px solid #3a444e;border-radius:6px;padding:1px 7px;font:12px system-ui;cursor:pointer}
+#panel .mlist{max-height:360px;overflow:auto;margin:6px 0;border:1px solid rgba(255,255,255,.08);border-radius:8px;padding:6px}
+#panel .mwp{display:flex;align-items:center;gap:8px;background:#1b2126;border:1px solid #2c343c;border-radius:8px;padding:5px 8px;cursor:pointer}
+#panel .mwp:hover,#panel .medge:hover{border-color:#4a5866}
+#panel .mwp.sel,#panel .medge.sel{background:rgba(79,179,255,.16);border-color:#4fb3ff}
+#panel .mwp .num{width:22px;height:22px;flex:none;border-radius:50%;background:#ffc93c;color:#241a00;font-weight:700;font-size:12px;display:flex;align-items:center;justify-content:center}
+#panel .mwp .tt{display:flex;flex-direction:column;min-width:0;flex:1}
+#panel .mwp .tt span{color:#9aa7b2;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#panel .medge{display:flex;align-items:center;gap:6px;margin:4px 0 4px 10px;padding:3px 8px 3px 12px;border:1px solid transparent;border-left:3px solid var(--mc);border-radius:6px;cursor:pointer;font-size:12px}
+#panel .medge .t{color:var(--mc)}
+#panel .medge.sel .t{color:#4fb3ff}
+#panel .row button:disabled{opacity:.4;cursor:default}
+#misOv{position:fixed;left:0;top:0;width:0;height:0;z-index:15;font:12px/1.3 system-ui,-apple-system,"Noto Sans KR",sans-serif}
+#misOv.passive *{pointer-events:none}
+#misOv .mk{position:fixed;transform:translate(-50%,-50%);width:26px;height:26px;border-radius:50%;background:#ffc93c;color:#241a00;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px rgba(0,0,0,.75);cursor:pointer;z-index:2;user-select:none}
+#misOv .mk.sel{box-shadow:0 0 0 2px rgba(0,0,0,.75),0 0 0 5px #4fb3ff}
+#misOv .mc{position:fixed;transform:translate(-50%,0);display:flex;gap:4px;white-space:nowrap;z-index:1;pointer-events:none}
+#misOv .mc span{background:rgba(18,22,26,.92);border:1px solid rgba(255,201,60,.47);color:#ffd97a;border-radius:10px;padding:1px 8px}
+#misOv .mb{position:fixed;transform:translate(-50%,-50%);background:rgba(18,22,26,.94);border:1.5px solid var(--mc);color:var(--mc);border-radius:12px;padding:2px 10px 2px 8px;white-space:nowrap;cursor:pointer;z-index:3;display:flex;align-items:center;gap:6px;user-select:none}
+#misOv .mb i{width:7px;height:7px;border-radius:50%;background:var(--mc)}
+#misOv .mb.sel{border-color:#4fb3ff;box-shadow:0 0 0 1px #4fb3ff}
+#misPop,#misInsp{position:fixed;z-index:25;display:none;background:rgba(18,22,26,.97);color:#e6eaee;border:1px solid #3a444e;border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.45);font:13px/1.4 system-ui,-apple-system,"Noto Sans KR",sans-serif}
+#misPop{width:250px;padding:10px 12px}
+#misPop .hd,#misInsp .hd{display:flex;align-items:baseline;gap:8px;margin-bottom:8px}
+#misPop .hd span{margin-left:auto;color:#8c99a4;font-size:12px}
+#misPop .mgrid,#misInsp .mgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#misPop .mgrid button,#misInsp .mgrid button{background:#232a31;color:#e6eaee;border:1px solid #38424c;border-radius:7px;padding:8px 10px;font:13px system-ui;cursor:pointer;text-align:left;display:flex;justify-content:space-between}
+#misPop .mgrid button:hover,#misInsp .mgrid button:hover,#misInsp .opt:hover{background:#2e3740}
+#misInsp .mgrid em{color:#6f7c87;font-style:normal;font-size:11px}
+#misPop .link{display:block;width:100%;margin-top:8px;background:none;border:0;color:#4fb3ff;font:13px system-ui;cursor:pointer;padding:6px;text-align:center;border-radius:6px}
+#misPop .link:hover{background:#232a31}
+#misInsp{right:330px;top:10px;width:330px;max-height:calc(100% - 20px);overflow:auto;padding:12px 14px;box-sizing:border-box}
+#misInsp .hd .x{margin-left:auto;background:none;border:0;color:#9aa7b2;font-size:20px;cursor:pointer;line-height:1}
+#misInsp .sub{color:#8c99a4;font-size:12px;margin:-6px 0 6px}
+#misInsp .cap{color:#8fa1b0;font-size:11px;letter-spacing:.06em;margin:10px 0 6px;font-weight:600}
+#misInsp .opt{display:flex;align-items:center;gap:12px;width:100%;margin:0 0 6px;background:#232a31;border:1px solid #38424c;border-radius:8px;padding:8px 12px;color:#e6eaee;cursor:pointer;text-align:left;font:13px system-ui}
+#misInsp .opt.on{background:rgba(79,179,255,.16);border-color:#4fb3ff}
+#misInsp .opt.on b{color:#4fb3ff}
+#misInsp .opt i{width:30px;height:3px;flex:none;border-radius:2px}
+#misInsp .opt span{display:flex;flex-direction:column}
+#misInsp .opt small{color:#8c99a4;font-size:11px}
+#misInsp .opt em{margin-left:auto;color:#8c99a4;font-style:normal;font-size:12px}
+#misInsp .beh{display:flex;align-items:center;gap:4px;margin:0 0 6px}
+#misInsp .beh button{background:#232a31;color:#dfe6ec;border:1px solid #38424c;border-radius:6px;min-width:26px;height:30px;cursor:pointer;font:12px system-ui;padding:0 4px}
+#misInsp .beh button:disabled{opacity:.35;cursor:default}
+#misInsp .beh .nm{flex:1;background:#171c21;border:1px solid #2c343c;border-radius:6px;padding:5px 8px;white-space:nowrap}
+#misInsp .beh input{width:50px;height:30px;box-sizing:border-box;background:#171c21;color:#e6eaee;border:1px solid #2c343c;border-radius:6px;padding:0 4px;font:12px system-ui;text-align:right}
+#misInsp .beh .u{color:#8c99a4;font-size:12px}
+#misInsp .beh .del{color:#ff8a8a}
+#misInsp .addb{width:100%;background:#232a31;color:#dfe6ec;border:1px solid #38424c;border-radius:8px;padding:8px;cursor:pointer;font:13px system-ui;margin:2px 0 8px}
+#misInsp .empty{color:#8c99a4;font-size:12px;margin:0 0 8px}
 #potree_render_area.picking canvas{cursor:crosshair}
 #panel .fseg{display:flex;gap:4px;margin:4px 0;flex-wrap:wrap}
 #panel .fseg button{background:#232a31;color:#c4ced6;border:1px solid #38424c;border-radius:5px;padding:1px 6px;font:12px system-ui;cursor:pointer}
@@ -298,6 +338,7 @@ function edDraw() {
   if (WK.obj) WK.obj.visible = ed.on && ed.showWalk;
   try { localStorage.setItem(DRAFT, JSON.stringify({pts: ed.pts, label: ed.label})); } catch (_) {}
   edPanel(bad); pickPanel();
+  if (window.misHideEd) window.misHideEd();
 }
 function edPush() { ed.hist.push(JSON.stringify(ed.pts)); if (ed.hist.length > 200) ed.hist.shift(); }
 function edPanel(bad = ed.pts.map(q => !onWalk(q))) {
@@ -435,15 +476,23 @@ window.__wp = {ed, WK, wkLoad, wkCandidates, place};
 // ── 미션 (BT): 저장된 경로에 웨이포인트별 액션 + 구간별 모드·속도 → 포털이 compiled/missions/<경로>.json 에 저장
 //    → 로봇 패키지(Deploy to robot) missions/<경로>.xml (scripts/package/mission_bt.py — 로봇 GUI 지도 창 Mission 도구와 같은 형식)
 //    → 로봇 GUI 지도 창 Mission 목록에서 불러와 Run (GUI 에서 다시 고칠 수도 있음).
+//    편집 방식도 GUI Mission 탭(raisin_gui_map_window_mission.cpp)과 같게: 지도에서 번호 점 → 빠른 추가 창 + '세부 편집 >',
+//    구간 가운데 꼬리표 → 보행 방식·속도 창, 점 밑에 동작 칩, 목록은 점 줄과 구간 줄이 번갈아 (줄을 누르면 세부 편집).
 const MAPI = SESSION && location.protocol.startsWith("http") ? `/api/maps/${encodeURIComponent(SESSION)}/missions` : "";
 const MCOL = {flat: 0xd0d0d0, stair: 0xa78bfa, ramp: 0xf5a623};                       // GUI Mission 도구 색
+const MCSS = m => "#" + (MCOL[m] ?? 0xd0d0d0).toString(16).padStart(6, "0");
 const MKO = {flat: "평지", stair: "계단", ramp: "경사로"}, SKO = {slow: "느림", medium: "보통", fast: "빠름"};
 const AKO = {rotate: "회전", capture: "촬영", wait: "대기", standup: "일어서기", sitdown: "앉기"};
+const MDESC = {flat: "장애물 레이어 켬 - 블라인드 보행", stair: "레이어 끔 - 시각 보행, 장애물 감시 없음", ramp: "레이어 끔 - 시각 보행, 장애물 감시 없음"};   // GUI 문구
 const ms = {list: [], paths: [], cat: {}, modes: ["flat", "stair", "ramp"], speeds: ["slow", "medium", "fast"], params: null, packages: [],
-            pick: "", cur: null, dirty: false, show: true, addAt: -1, sel: -1, msg: "", msgCls: "ok"};
-const misGroup = new THREE.Group(); viewer.scene.scene.add(misGroup); let misAnn = [];
+            pick: "", cur: null, dirty: false, show: true, sel: -1, esel: -1, insp: false, addOpen: false, msg: "", msgCls: "ok"};
+const misGroup = new THREE.Group(); viewer.scene.scene.add(misGroup);
 const misLabel = i => (i === 0 ? "S" : String(i));
-const misAct = b => `${AKO[b.type] || b.type}${ms.cat[b.type] && ms.cat[b.type].has_param ? ` ${+b.param}s` : ""}`;
+const misHas = t => !!(ms.cat[t] && ms.cat[t].has_param);
+const misAct = b => `${AKO[b.type] || b.type}${misHas(b.type) ? ` ${+b.param}s` : ""}`;
+const misMps = s => (ms.params ? ms.params[`speed_${s}_mps`] : null);
+const misLift = p => [p[0], p[1], p[2] + 0.12];
+const misLen = (c, e) => { const p = c.points[e], q = c.points[e + 1]; return {len: Math.hypot(q[0] - p[0], q[1] - p[1]), dz: q[2] - p[2]}; };
 function misNew(path) {                                                                 // 경로만 있고 미션이 없을 때 기본값
   const n = path.points.length;
   return {label: path.label, points: path.points.map(p => [...p]), behaviors: path.points.map(() => []), modes: Array(Math.max(0, n - 1)).fill("flat"),
@@ -451,9 +500,10 @@ function misNew(path) {                                                         
 }
 function misOpen(label) {
   const m = ms.list.find(x => x.label === label && !x.orphan), path = ms.paths.find(x => x.label === label);
+  Object.assign(ms, {sel: -1, esel: -1, insp: false, addOpen: false});
   if (!path) { ms.cur = null; return; }
   ms.cur = m ? {...JSON.parse(JSON.stringify(m)), saved: true} : misNew(path);
-  ms.pick = label; ms.dirty = !!(m && m.path_changed); ms.addAt = -1; ms.sel = -1;
+  ms.pick = label; ms.dirty = !!(m && m.path_changed);
 }
 async function misLoad() {
   if (!MAPI) { misPanel(); return; }
@@ -466,15 +516,23 @@ async function misLoad() {
   misDraw();
 }
 window.misLoad = misLoad;
+const misFlatUp = c => c.modes.map((m, e) => (m === "flat" && Math.abs(misLen(c, e).dz) >= 0.3 ? e : -1)).filter(e => e >= 0);
 function misWarn(c) {
   const w = [], P = c.points;
   if (c.path_changed) w.push(`저장한 뒤 경로가 바뀌어 같은 좌표의 점·구간 설정만 옮겼습니다${c.lost_actions ? ` (못 옮긴 액션 ${c.lost_actions} 개)` : ""} — 확인하고 다시 저장하세요`);
   const ns = c.modes.filter(m => m !== "flat").length;
   if (ns) w.push(`계단·경사로 구간 ${ns} 개: 그 구간은 2D 장애물 레이어를 끄고 비전 보행으로 갑니다 (GUI 와 같음) — 구간을 짧게`);
-  c.modes.forEach((m, i) => { const dz = Math.abs(P[i + 1][2] - P[i][2]); if (m === "flat" && dz >= 0.3) w.push(`구간 ${misLabel(i)}→${i + 1}: 높이 차 ${dz.toFixed(1)} m 인데 평지`); });
+  const fu = misFlatUp(c);
+  if (fu.length) w.push(`평지인데 높이 차 0.3 m 넘는 구간 ${fu.length} 개 (${fu.slice(0, 5).map(e => `${misLabel(e)}→${e + 1} ${Math.abs(misLen(c, e).dz).toFixed(1)} m`).join(", ")}${fu.length > 5 ? " …" : ""}) — 계단·경사로면 구간 꼬리표에서 바꾸거나 '높이로 계단 추천'`);
   let over = 0; for (let i = 0; i < P.length; i++) for (let k = i + 1; k < P.length; k++) if (Math.hypot(P[i][0] - P[k][0], P[i][1] - P[k][1]) < 1.5 && Math.abs(P[i][2] - P[k][2]) > 2.0) over++;
   if (over) w.push(`층이 겹친 자리의 점 ${over} 쌍: 로봇 NavigateTo 는 x, y 만 보내므로 층은 로봇 위치추정·내비가 정합니다`);
   return w;
+}
+function misEst(c) {                                                                    // 대략 걸리는 시간 (GUI 처럼): 구간 길이/속도 + 시간 있는 동작 (나머지 동작 5 초)
+  let s = 0;
+  c.modes.forEach((m, e) => { s += misLen(c, e).len / (misMps(c.speeds[e]) || 1); });
+  c.behaviors.forEach(bs => (bs || []).forEach(b => { s += misHas(b.type) ? +b.param : 5; }));
+  s *= c.laps; return s < 60 ? `약 ${Math.round(s)}초` : `약 ${Math.ceil(s / 60)}분`;
 }
 function misPanel() {
   const c = ms.cur, P = ms.params;
@@ -484,91 +542,217 @@ function misPanel() {
   if (!ms.paths.length) { $id("sMis").innerHTML = h + `<div class="help">위 <b>Waypoints · 직접 찍기</b> 에서 경로를 먼저 저장하세요. 저장한 경로마다 미션을 하나 붙입니다.</div>`; return; }
   h += `<div class="row"><select id="mPath">${ms.paths.map(p => `<option value="${esc(p.label)}" ${p.label === ms.pick ? "selected" : ""}>${esc(p.label)} (${p.points.length} 점)${ms.list.some(m => m.label === p.label && !m.orphan) ? " ✓ 미션" : ""}</option>`).join("")}</select><button id="mOpen">${c && c.label === ms.pick ? "다시 열기" : "열기"}</button></div>`;
   if (c) {
-    const n = c.points.length;
+    const n = c.points.length, fu = new Set(misFlatUp(c));
     h += `<div class="row"><b style="flex:1">${esc(c.label)}</b><label style="padding:0"><input type="checkbox" id="mShow" ${ms.show ? "checked" : ""}>지도에 표시</label></div>`;
+    h += `<div class="help">로봇 GUI Mission 탭처럼: 지도에서 <b>번호 점</b>을 누르면 동작 추가, <b>구간 가운데 꼬리표</b>를 누르면 보행 방식·속도. 아래 줄을 누르면 세부 편집.</div>`;
     h += misWarn(c).map(w => `<div class="warn">⚠ ${esc(w)}</div>`).join("");
     h += `<div class="mlist">`;
     for (let i = 0; i < n; i++) {
-      const p = c.points[i];
-      h += `<div class="mpt ${ms.sel === i ? "sel" : ""}"><button class="mgo" data-mgo="${i}" title="이 점 보기">${misLabel(i)}</button><span class="mchips">` +
-        (c.behaviors[i] || []).map((b, k) => `<span class="chip">${esc(misAct(b))}<a data-mrm="${i}:${k}" title="빼기">×</a></span>`).join("") +
-        `</span><span class="n">z ${p[2].toFixed(1)}</span><button class="madd" data-madd="${i}" title="액션 추가">+</button></div>`;
-      if (ms.addAt === i) h += `<div class="mform"><select id="mType">${Object.keys(ms.cat).map(t => `<option value="${t}">${AKO[t] || t}</option>`).join("")}</select>` +
-        `<input type="number" id="mParam" min="0.1" max="3600" step="1" value="${(ms.cat.rotate || {}).default || 13}" title="초"><span class="n" id="mUnit">초</span><button id="mAddOk">추가</button><button id="mAddNo">취소</button></div>`;
-      if (i < n - 1) {
-        const q = c.points[i + 1], len = Math.hypot(q[0] - p[0], q[1] - p[1]), dz = q[2] - p[2];
-        h += `<div class="mseg"><span class="sw" style="background:#${MCOL[c.modes[i]].toString(16).padStart(6, "0")}"></span>` +
-          `<select data-mmode="${i}">${opt(ms.modes, c.modes[i], MKO)}</select><select data-mspeed="${i}">${opt(ms.speeds, c.speeds[i], SKO)}</select>` +
-          `<span class="n">${len.toFixed(1)} m${Math.abs(dz) >= 0.05 ? ` · ${dz > 0 ? "+" : ""}${dz.toFixed(1)}` : ""}</span></div>`;
+      if (i > 0) {
+        const e = i - 1, {len, dz} = misLen(c, e);
+        h += `<div class="medge${ms.esel === e ? " sel" : ""}" data-me="${e}" style="--mc:${MCSS(c.modes[e])}"><span class="t">${MKO[c.modes[e]] || c.modes[e]} 모드 - ${SKO[c.speeds[e]] || c.speeds[e]}</span>` +
+          `<span class="n">${fu.has(e) ? "⚠ " : ""}${len.toFixed(1)} m${Math.abs(dz) >= 0.05 ? ` · ${dz > 0 ? "+" : ""}${dz.toFixed(1)}` : ""}</span></div>`;
       }
+      const bs = c.behaviors[i] || [];
+      h += `<div class="mwp${ms.sel === i ? " sel" : ""}" data-mi="${i}"><span class="num">${misLabel(i)}</span><span class="tt"><b>웨이포인트 ${misLabel(i)}</b>` +
+        `<span>${bs.length ? esc(bs.map(misAct).join(" · ")) : "그냥 통과"}</span></span><span class="n">z ${c.points[i][2].toFixed(1)}</span></div>`;
     }
     h += `</div>`;
     h += `<div class="row"><span class="help" style="margin:0">모든 구간</span><select id="mAllMode"><option value="">모드…</option>${opt(ms.modes, "", MKO)}</select><select id="mAllSpeed"><option value="">속도…</option>${opt(ms.speeds, "", SKO)}</select><button id="mSug" title="이어진 두 점 높이 차 0.3 m 이상인 평지 구간 → 계단">높이로 계단 추천</button></div>`;
-    h += `<div class="row"><span class="help" style="margin:0">반복</span><input type="number" id="mLaps" min="1" max="1000" value="${c.laps}" style="width:56px"><label style="padding:0"><input type="checkbox" id="mRec" ${c.record ? "checked" : ""}>실행 중 녹화</label></div>`;
+    h += `<div class="row"><span class="help" style="margin:0">반복</span><button id="mLapDec" ${c.laps <= 1 ? "disabled" : ""}>−</button><b style="min-width:22px;text-align:center">${c.laps}</b><button id="mLapInc">+</button><span class="help" style="margin:0">${misEst(c)}</span>` +
+      `<label style="padding:0;margin-left:auto"><input type="checkbox" id="mRec" ${c.record ? "checked" : ""}>실행 시 녹화</label></div>`;
     h += `<div class="row"><button id="mSave" ${ms.dirty || !c.saved ? "class=\"act\"" : ""}>저장</button><button id="mXml">XML 보기</button>${c.saved ? `<button id="mDel">미션 삭제</button>` : ""}<span class="n">${ms.dirty ? "저장 안 됨" : c.saved ? "저장됨" : "새 미션"}</span></div>`;
   }
   if (ms.msg) h += `<div class="${ms.msgCls}">${esc(ms.msg)}</div>`;
-  if (P) h += `<div class="help" style="margin-top:4px">점마다 <b>NavigateTo</b>(x, y) 후 액션 차례로. 모드: 평지 = ${esc(P.controller_flat)} · ${esc(P.planner_flat)}, 계단 = ${esc(P.controller_stair)} · ${esc(P.planner_stair)}, 경사로 = ${esc(P.controller_ramp)} · ${esc(P.planner_ramp)}. 속도 ${P.speed_slow_mps}/${P.speed_medium_mps}/${P.speed_fast_mps} m/s. 저장하면 Deploy to robot 때 <b>missions/${c ? esc(c.label) : "&lt;경로&gt;"}.xml</b> 로 들어가 로봇 GUI 지도 창 Mission 목록에 뜹니다. 값은 로봇 GUI 기본값 — 다르면 compiled/missions/params.json.</div>`;
+  if (P) h += `<div class="help" style="margin-top:4px">점마다 <b>NavigateTo</b>(x, y) 후 동작 차례로. 모드: 평지 = ${esc(P.controller_flat)} · ${esc(P.planner_flat)}, 계단 = ${esc(P.controller_stair)} · ${esc(P.planner_stair)}, 경사로 = ${esc(P.controller_ramp)} · ${esc(P.planner_ramp)}. 속도 ${P.speed_slow_mps}/${P.speed_medium_mps}/${P.speed_fast_mps} m/s. 저장하면 Deploy to robot 때 <b>missions/${c ? esc(c.label) : "&lt;경로&gt;"}.xml</b> 로 들어가 로봇 GUI 지도 창 Mission 목록에 뜹니다. 값은 로봇 GUI 기본값 — 다르면 compiled/missions/params.json.</div>`;
+  const L0 = $id("sMis").querySelector(".mlist"), st = L0 ? L0.scrollTop : 0;              // 다시 그려도 목록 스크롤 유지
   $id("sMis").innerHTML = h;
+  const L1 = $id("sMis").querySelector(".mlist"); if (L1) L1.scrollTop = st;
 }
+// 지도 위 HTML 겹쳐 그리기: 번호 점 · 구간 꼬리표 · 동작 칩 (매 프레임 화면 좌표로 옮김) + 빠른 추가 창 + 세부 편집 창
+const misOv = document.createElement("div"); misOv.id = "misOv"; document.body.appendChild(misOv);
+const misPop = document.createElement("div"); misPop.id = "misPop"; document.body.appendChild(misPop);
+const misInsp = document.createElement("div"); misInsp.id = "misInsp"; document.body.appendChild(misInsp);
+let misEls = null;
+function misOvBuild() {
+  const c = ms.cur; misOv.innerHTML = ""; misEls = null;
+  if (!c || !ms.show) return;
+  const mk = [], mb = [], mc = [];
+  c.points.forEach((p, i) => {
+    const bs = c.behaviors[i] || [];
+    if (bs.length) { const d = document.createElement("div"); d.className = "mc"; d.innerHTML = bs.map((b, k) => `<span>${k + 1}. ${esc(misAct(b))}</span>`).join(""); misOv.appendChild(d); mc[i] = d; }
+    const d = document.createElement("div"); d.className = "mk" + (ms.sel === i ? " sel" : ""); d.dataset.mi = i; d.textContent = misLabel(i); d.title = `웨이포인트 ${misLabel(i)} — 눌러서 동작 추가`; misOv.appendChild(d); mk[i] = d;
+  });
+  c.modes.forEach((m, e) => {
+    const d = document.createElement("div"); d.className = "mb" + (ms.esel === e ? " sel" : ""); d.dataset.me = e; d.style.setProperty("--mc", MCSS(m));
+    d.innerHTML = `<i></i>${MKO[m] || m} / ${SKO[c.speeds[e]] || c.speeds[e]}`; d.title = `구간 ${misLabel(e)}→${e + 1} — 눌러서 보행 방식·속도`; misOv.appendChild(d); mb[e] = d;
+  });
+  misEls = {mk, mb, mc};
+}
+function misPopHtml() {                                                                 // GUI drawMissionPopover: 동작 4개 빠른 추가 + 세부 편집
+  const c = ms.cur, i = ms.sel;
+  if (!c || i < 0 || ms.insp || !ms.show) { misPop.innerHTML = ""; misPop.style.display = "none"; return; }
+  const bs = c.behaviors[i] || [];
+  misPop.innerHTML = `<div class="hd"><b>웨이포인트 ${misLabel(i)}</b><span>도착 후 동작 ${bs.length}개</span></div>` +
+    `<div class="mgrid">${Object.keys(ms.cat).slice(0, 4).map(t => `<button data-qadd="${t}">+ ${AKO[t] || t}</button>`).join("")}</div>` +
+    `<button class="link" data-insp="1">세부 편집 &gt;</button>`;
+}
+function misInspHtml() {                                                                // GUI drawMissionInspector: 구간이면 모드·속도, 점이면 동작 목록
+  const c = ms.cur, P = ms.params;
+  if (!c || !ms.insp || (ms.sel < 0 && ms.esel < 0)) { misInsp.style.display = "none"; misInsp.innerHTML = ""; return; }
+  let h;
+  if (ms.esel >= 0) {
+    const e = ms.esel, {len, dz} = misLen(c, e);
+    h = `<div class="hd"><b>웨이포인트 ${misLabel(e)} - ${misLabel(e + 1)}</b><button class="x" data-close>×</button></div><div class="sub">${len.toFixed(1)} m · 높이 ${dz > 0 ? "+" : ""}${dz.toFixed(2)} m</div>`;
+    h += `<div class="cap">이 구간의 보행 방식</div>` + ms.modes.map(m => `<button class="opt${c.modes[e] === m ? " on" : ""}" data-setmode="${m}">` +
+      `<i style="background:${m === "stair" ? `repeating-linear-gradient(90deg,${MCSS(m)} 0 6px,transparent 6px 10px)` : MCSS(m)}"></i>` +
+      `<span><b>${MKO[m] || m}</b><small>${MDESC[m] || ""}${P ? ` · ${esc(P["controller_" + m] || "")}` : ""}</small></span></button>`).join("");
+    h += `<div class="cap">이 구간의 속도</div>` + ms.speeds.map(s => `<button class="opt${c.speeds[e] === s ? " on" : ""}" data-setspeed="${s}"><span><b>${SKO[s] || s}</b></span>` +
+      `<em>${misMps(s) != null ? (+misMps(s)).toFixed(2) + " m/s" : ""}</em></button>`).join("");
+  } else {
+    const i = ms.sel, p = c.points[i], bs = c.behaviors[i] || [];
+    h = `<div class="hd"><b>웨이포인트 ${misLabel(i)}</b><button class="x" data-close>×</button></div><div class="sub">x ${p[0].toFixed(2)} m &nbsp; y ${p[1].toFixed(2)} m &nbsp; z ${p[2].toFixed(2)} m</div>`;
+    h += `<div class="cap">도착 후 동작 - 순서대로 실행</div>`;
+    if (!bs.length) h += `<div class="empty">그냥 통과</div>`;
+    bs.forEach((b, k) => {
+      const has = misHas(b.type);
+      h += `<div class="beh"><button data-bup="${k}" ${k === 0 ? "disabled" : ""} title="위로">▲</button><button data-bdn="${k}" ${k === bs.length - 1 ? "disabled" : ""} title="아래로">▼</button>` +
+        `<span class="nm">${k + 1}. ${AKO[b.type] || esc(b.type)}</span>` +
+        (has ? `<input type="number" data-bval="${k}" min="1" max="3600" step="1" value="${+b.param}"><span class="u">s</span><button data-bdec="${k}" ${+b.param <= 1 ? "disabled" : ""}>−</button><button data-binc="${k}">+</button>` : "") +
+        `<button class="del" data-bdel="${k}" title="빼기">×</button></div>`;
+    });
+    h += `<button class="addb" data-addopen>${ms.addOpen ? "닫기" : "+ 동작 추가"}</button>`;
+    if (ms.addOpen) h += `<div class="mgrid">${Object.keys(ms.cat).map(t => `<button data-cadd="${t}"><span>${AKO[t] || t}</span><em>${misHas(t) ? "sec" : "-"}</em></button>`).join("")}</div>`;
+  }
+  misInsp.innerHTML = h; misInsp.style.display = "block";
+}
+function misTick() {                                                                    // 매 프레임: 겹쳐 그린 것들을 화면 좌표로
+  requestAnimationFrame(misTick);
+  const c = ms.cur;
+  if (!misEls || !c) { misPop.style.display = "none"; return; }
+  const r = viewer.renderer.domElement.getBoundingClientRect();
+  misOv.classList.toggle("passive", $id("potree_render_area").classList.contains("picking"));   // 점 찍기·지우기 상자 중이면 클릭이 지도로
+  const scr = p => { const s = screenOf(misLift(p)); return s && s[0] > -60 && s[1] > -60 && s[0] < r.width + 60 && s[1] < r.height + 60 ? [r.left + s[0], r.top + s[1]] : null; };
+  const S = c.points.map(scr);
+  const put = (el, xy, dy = 0) => { if (!el) return; if (!xy) { el.style.display = "none"; return; } el.style.display = ""; el.style.left = xy[0] + "px"; el.style.top = xy[1] + dy + "px"; };
+  misEls.mk.forEach((el, i) => put(el, S[i]));
+  misEls.mc.forEach((el, i) => put(el, S[i], 18));
+  misEls.mb.forEach((el, e) => {
+    const a = S[e], b = S[e + 1];
+    if (!a || !b || (ms.esel !== e && Math.hypot(a[0] - b[0], a[1] - b[1]) < 70)) { el.style.display = "none"; return; }   // 화면에서 짧으면 꼬리표 숨김 (목록에서 고름)
+    const p = c.points[e], q = c.points[e + 1];
+    put(el, scr([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2]));
+  });
+  if (misPop.innerHTML && S[ms.sel]) {
+    misPop.style.display = "block";
+    const w = misPop.offsetWidth, h = misPop.offsetHeight;
+    misPop.style.left = Math.max(4, Math.min(innerWidth - w - 4, S[ms.sel][0] - w / 2)) + "px";
+    misPop.style.top = Math.max(4, S[ms.sel][1] - h - 24) + "px";
+  } else misPop.style.display = "none";
+}
+requestAnimationFrame(misTick);
+window.misHideEd = () => {                                                              // 미션을 지도에 보일 땐 (점 찍는 중이 아니면) Waypoints 편집 선·번호를 숨겨 겹치지 않게
+  const hide = !!(ms.cur && ms.show && !ed.on);
+  edGroup.visible = !hide; edAnn.forEach(a => { a.visible = !hide; });
+};
 function misDraw() {
   for (const o of [...misGroup.children]) { misGroup.remove(o); o.geometry.dispose(); o.material.dispose(); }
-  misAnn.forEach(a => viewer.scene.annotations.remove(a)); misAnn = [];
   const c = ms.cur;
   if (c && ms.show) {
-    const lift = p => [p[0], p[1], p[2] + 0.12];
     for (const m of ms.modes) {
-      const segs = c.modes.map((x, i) => x === m ? [lift(c.points[i]), lift(c.points[i + 1])] : null).filter(Boolean); if (!segs.length) continue;
-      misGroup.add(lines(segs, MCOL[m], 1.0));
-      const dots = [];
-      segs.forEach(([a, b]) => { const k = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 0.2)); for (let t = 0; t < k; t++) dots.push(a[0] + (b[0] - a[0]) * t / k, a[1] + (b[1] - a[1]) * t / k, a[2] + (b[2] - a[2]) * t / k); });
-      const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(dots), 3));
-      const o = new THREE.Points(g, new THREE.PointsMaterial({color: MCOL[m], size: m === "flat" ? 4 : 7, sizeAttenuation: false, depthTest: false})); o.renderOrder = 12; misGroup.add(o);
+      const idx = c.modes.map((x, e) => (x === m ? e : -1)).filter(e => e >= 0); if (!idx.length) continue;
+      if (m !== "stair") misGroup.add(lines(idx.map(e => [misLift(c.points[e]), misLift(c.points[e + 1])]), MCOL[m], 1.0));   // 계단은 GUI 처럼 점선 (점만)
+      for (const big of [false, true]) {                                                // 고른 구간은 굵게
+        const dots = [];
+        idx.filter(e => (ms.esel === e) === big).forEach(e => {
+          const a = misLift(c.points[e]), b = misLift(c.points[e + 1]), Ln = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), k = Math.max(1, Math.ceil(Ln / 0.15));
+          for (let t = 0; t < k; t++) { const s = t / k; if (m === "stair" && Math.floor(s * Ln / 0.35) % 2) continue; dots.push(a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s, a[2] + (b[2] - a[2]) * s); }
+        });
+        if (!dots.length) continue;
+        const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(dots), 3));
+        const o = new THREE.Points(g, new THREE.PointsMaterial({color: MCOL[m], size: big ? 10 : m === "flat" ? 4 : 6, sizeAttenuation: false, depthTest: false})); o.renderOrder = 12; misGroup.add(o);
+      }
     }
-    misAnn = c.points.map((p, i) => (c.behaviors[i] || []).length || ms.sel === i ? (() => {
-      const a = new Potree.Annotation({position: [p[0], p[1], p[2] + 1.2], title: `${misLabel(i)}: ${(c.behaviors[i] || []).map(misAct).join(" · ") || "—"}`});
-      viewer.scene.annotations.add(a); return a; })() : null).filter(Boolean);
   }
-  misPanel();
+  misOvBuild(); misPopHtml(); misInspHtml(); misPanel(); window.misHideEd();
 }
 function misEdit(fn) { fn(ms.cur); ms.dirty = true; ms.msg = ""; misDraw(); }
-function misGo(i) {
-  const [x, y, z] = ms.cur.points[i], d = 6; ms.sel = i;
-  viewer.scene.view.setView([x - d * 0.45, y - d * 0.75, z + Math.min(1.8, d * 0.6)], [x, y, z], 700); misDraw();
+function misLook(t, d) { viewer.scene.view.setView([t[0] - d * 0.45, t[1] - d * 0.75, t[2] + Math.min(1.8 * d / 6, d * 0.6)], t, 700); }
+function misDismiss() { if (ms.sel < 0 && ms.esel < 0 && !ms.insp) return; Object.assign(ms, {sel: -1, esel: -1, insp: false, addOpen: false}); misDraw(); }
+function misClick(e) {                                                                  // 지도 겹쳐 그리기 · 빠른 추가 창 · 세부 편집 창 · 목록 줄 공용
+  const b = e.target.closest("[data-mi],[data-me],[data-qadd],[data-insp],[data-close],[data-setmode],[data-setspeed],[data-bup],[data-bdn],[data-bdec],[data-binc],[data-bdel],[data-addopen],[data-cadd]");
+  if (!b || !ms.cur || b.disabled) return false;
+  const d = b.dataset, c = ms.cur, fromList = !!b.closest("#sMis"), clamp = v => Math.max(1, Math.min(3600, Math.round(v)));
+  if (d.mi !== undefined) {
+    const i = +d.mi;
+    if (fromList) { Object.assign(ms, {sel: i, esel: -1, insp: true, addOpen: false}); misLook(c.points[i], 6); }
+    else if (ms.sel === i && !ms.insp) ms.sel = -1;                                     // 같은 점 다시 누르면 닫기 (GUI)
+    else Object.assign(ms, {sel: i, esel: -1, insp: false, addOpen: false});
+    misDraw(); return true;
+  }
+  if (d.me !== undefined) {
+    const k = +d.me;
+    if (fromList) { Object.assign(ms, {esel: k, sel: -1, insp: true}); const p = c.points[k], q = c.points[k + 1]; misLook([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2], Math.max(6, misLen(c, k).len * 0.9)); }
+    else { ms.esel = ms.esel === k ? -1 : k; ms.sel = -1; ms.insp = ms.esel >= 0; }
+    misDraw(); return true;
+  }
+  const i = ms.sel, bs = i >= 0 ? (c.behaviors[i] = c.behaviors[i] || []) : null;
+  if (d.qadd && bs) { misEdit(() => bs.push({type: d.qadd, param: misHas(d.qadd) ? +ms.cat[d.qadd].default : 0})); return true; }
+  if (d.cadd && bs) { ms.addOpen = false; misEdit(() => bs.push({type: d.cadd, param: misHas(d.cadd) ? +ms.cat[d.cadd].default : 0})); return true; }
+  if (d.insp !== undefined) { ms.insp = true; misDraw(); return true; }
+  if (d.close !== undefined) { Object.assign(ms, {sel: -1, esel: -1, insp: false, addOpen: false}); misDraw(); return true; }
+  if (d.setmode && ms.esel >= 0) { misEdit(c => { c.modes[ms.esel] = d.setmode; }); return true; }
+  if (d.setspeed && ms.esel >= 0) { misEdit(c => { c.speeds[ms.esel] = d.setspeed; }); return true; }
+  if (d.addopen !== undefined) { ms.addOpen = !ms.addOpen; misInspHtml(); return true; }
+  if (!bs) return false;
+  if (d.bup) { const k = +d.bup; misEdit(() => { [bs[k - 1], bs[k]] = [bs[k], bs[k - 1]]; }); return true; }
+  if (d.bdn) { const k = +d.bdn; misEdit(() => { [bs[k + 1], bs[k]] = [bs[k], bs[k + 1]]; }); return true; }
+  if (d.bdec) { const k = +d.bdec; misEdit(() => { bs[k].param = clamp(+bs[k].param - 1); }); return true; }
+  if (d.binc) { const k = +d.binc; misEdit(() => { bs[k].param = clamp(+bs[k].param + 1); }); return true; }
+  if (d.bdel) { const k = +d.bdel; misEdit(() => { bs.splice(k, 1); }); return true; }
+  return false;
 }
+for (const el of [misOv, misPop, misInsp]) {
+  el.addEventListener("pointerdown", e => e.stopPropagation());                         // 겹쳐 그린 것을 누를 땐 지도 회전·점 찍기로 안 넘어가게
+  el.addEventListener("click", e => { if (misClick(e)) e.stopPropagation(); });
+}
+misInsp.addEventListener("change", e => {
+  const k = e.target.dataset.bval; if (k === undefined || ms.sel < 0) return;
+  const v = +e.target.value, b = ms.cur.behaviors[ms.sel][+k];
+  if (!(v > 0 && v <= 3600)) { e.target.value = b.param; return; }
+  misEdit(() => { b.param = Math.round(v); });
+});
+let misDown = null;                                                                     // 빈 지도를 탭하면 열린 창 닫기 (GUI) — 끌기(회전)는 무시
+viewer.renderer.domElement.addEventListener("pointerdown", e => { misDown = [e.clientX, e.clientY, performance.now()]; });
+viewer.renderer.domElement.addEventListener("pointerup", e => {
+  if (!misDown || e.button !== 0) return; const [x0, y0, t0] = misDown; misDown = null;
+  if (Math.hypot(e.clientX - x0, e.clientY - y0) > 5 || performance.now() - t0 > 500) return;
+  if (!$id("potree_render_area").classList.contains("picking")) misDismiss();
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !ed.pick && e.target.tagName !== "INPUT") misDismiss(); });
 $id("sMis").addEventListener("change", e => {
   const t = e.target, c = ms.cur;
   if (t.id === "mPath") { ms.pick = t.value; misPanel(); return; }
-  if (t.id === "mShow") { ms.show = t.checked; misDraw(); return; }
-  if (t.id === "mType") { const has = (ms.cat[t.value] || {}).has_param; $id("mParam").style.display = $id("mUnit").style.display = has ? "" : "none"; if (has) $id("mParam").value = ms.cat[t.value].default; return; }
+  if (t.id === "mShow") { ms.show = t.checked; if (!ms.show) Object.assign(ms, {sel: -1, esel: -1, insp: false}); misDraw(); return; }
   if (!c) return;
-  if (t.dataset.mmode !== undefined) misEdit(c => { c.modes[+t.dataset.mmode] = t.value; });
-  if (t.dataset.mspeed !== undefined) misEdit(c => { c.speeds[+t.dataset.mspeed] = t.value; });
   if (t.id === "mAllMode" && t.value) misEdit(c => { c.modes = c.modes.map(() => t.value); });
   if (t.id === "mAllSpeed" && t.value) misEdit(c => { c.speeds = c.speeds.map(() => t.value); });
-  if (t.id === "mLaps") misEdit(c => { c.laps = Math.max(1, Math.min(1000, Math.round(+t.value || 1))); });
   if (t.id === "mRec") misEdit(c => { c.record = t.checked; });
 });
 $id("sMis").addEventListener("click", async e => {
-  const b = e.target.closest("button, a"); if (!b) return;
+  if (misClick(e)) return;
+  const b = e.target.closest("button"); if (!b) return;
   const c = ms.cur;
   if (b.id === "mOpen") {
     if (ms.dirty && !confirm("저장 안 한 미션 변경을 버릴까요?")) return;
     misOpen(ms.pick); ms.msg = ""; misDraw(); return;
   }
   if (!c) return;
-  if (b.dataset.mgo !== undefined) { misGo(+b.dataset.mgo); return; }
-  if (b.dataset.madd !== undefined) { ms.addAt = ms.addAt === +b.dataset.madd ? -1 : +b.dataset.madd; misPanel(); return; }
-  if (b.id === "mAddNo") { ms.addAt = -1; misPanel(); return; }
-  if (b.id === "mAddOk") {
-    const ty = $id("mType").value, has = (ms.cat[ty] || {}).has_param, prm = has ? +$id("mParam").value : 0;
-    if (has && !(prm > 0 && prm <= 3600)) { ms.msg = "시간은 0 초 넘고 3600 초 이하"; ms.msgCls = "warn"; misPanel(); return; }
-    const i = ms.addAt; ms.addAt = -1; misEdit(c => { c.behaviors[i] = [...(c.behaviors[i] || []), {type: ty, param: prm}]; }); return;
-  }
-  if (b.dataset.mrm) { const [i, k] = b.dataset.mrm.split(":").map(Number); misEdit(c => { c.behaviors[i].splice(k, 1); }); return; }
+  if (b.id === "mLapDec") { misEdit(c => { c.laps = Math.max(1, c.laps - 1); }); return; }
+  if (b.id === "mLapInc") { misEdit(c => { c.laps = Math.min(1000, c.laps + 1); }); return; }
   if (b.id === "mSug") {
     let k = 0; misEdit(c => { c.modes = c.modes.map((m, i) => { if (m === "flat" && Math.abs(c.points[i + 1][2] - c.points[i][2]) >= 0.3) { k++; return "stair"; } return m; }); });
-    ms.msg = k ? `${k} 구간을 계단으로 — 경사로면 바꾸세요` : "높이 차 0.3 m 넘는 평지 구간이 없습니다"; ms.msgCls = "ok"; misPanel(); return;
+    ms.msg = k ? `${k} 구간을 계단으로 — 경사로면 구간 꼬리표에서 바꾸세요` : "높이 차 0.3 m 넘는 평지 구간이 없습니다"; ms.msgCls = "ok"; misPanel(); return;
   }
   const body = {label: c.label, points: c.points, behaviors: c.behaviors, modes: c.modes, speeds: c.speeds, laps: c.laps, record: c.record};   // points: 서버가 지금 경로와 비교
   if (b.id === "mSave") {
@@ -596,7 +780,7 @@ $id("sMis").addEventListener("click", async e => {
   }
 });
 misLoad();
-window.__mis = {ms, misLoad, misOpen};
+window.__mis = {ms, misLoad, misOpen, misDraw};
 $id("sLoco").innerHTML = `<h3>② Locomotion map · ${L.loco ? (L.loco.res * 100).toFixed(1) : "–"} cm</h3>` +
   chk("loco", "Locomotion map cells", fmt(L.loco && L.loco.points), !!L.loco) +
   (L.loco ? seg("locoAttr", [["rgba", "Source"], ["elevation", "Height"]]) + `<div class="cls">${Object.entries(L.loco.source_colors || {}).map(([k, c]) => `<label class="dis"><span class="sw" style="background:rgb(${c})"></span>${k}<span class="n">${fmt(L.loco.sources[k])}</span></label>`).join("")}</div>` : "") +
