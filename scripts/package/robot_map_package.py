@@ -12,6 +12,8 @@
                           로봇 GUI 지도 창 → 웨이포인트 불러오기 → 이 파일 → 바로 경로 주행
     paths/<label>_forward.txt, <label>_reverse.txt
                           Potree 뷰어에서 사용자가 찍어 저장한 경로 (원본 compiled/waypoints/<label>.json, 패키지를 다시 만들어도 들어감)
+    missions/<label>.xml  그 경로에 웨이포인트별 액션·구간별 모드를 붙인 미션 behavior tree (원본 compiled/missions/<label>.json, mission_bt.py).
+                          로봇 GUI 지도 창 Mission 목록에 뜸 → 불러와 Run (GUI Mission 도구가 쓰는 파일과 같은 형식)
     voxel3d_tiles/        보행 지도 = compiled/locomotion/tiles (2.5 cm, 계단 보완까지 끝난 것). prior map controller 가
                           log/map/<SLAM 맵 이름>/voxel3d_tiles 를 자동으로 찾음. (옛 빌드: session_voxel3d*_tiles 변형 중 --tiles)
       map_id.txt          manifest 와 같은 map_id — 보행 지도가 이 위치추정 지도와 같은 좌표계·저장본이라는 표시 (prior_map 플러그인이 비교)
@@ -36,7 +38,8 @@ import os as _os, sys as _sys; _sys.path.insert(0, _os.path.abspath(_os.path.joi
 import argparse, glob, json, os, re, secrets, shutil, sys, time, zipfile
 import numpy as np
 from package.export_pcd import write_pcd
-from package.auto_waypoints import auto_waypoints, read_tum_xyz, write_paths, write_user_paths
+from package.auto_waypoints import auto_waypoints, read_tum_xyz, write_paths, write_user_paths, load_user_paths
+from package import mission_bt
 
 NAME_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 TILE_PRIORITY = ("locomotion", "stair_lidaronly", "stair", "lidaronly", "")   # auto: 계단 채움(LiDAR 만) → 계단 채움 → LiDAR 만 → 기본
@@ -192,11 +195,25 @@ def build(root, name, loc_voxel=0.25, tiles="auto", out=None, make_zip=False, lo
                 log(f"웨이포인트 paths/{name}_forward|reverse.txt: {len(W)} 개, {spacing:.1f} m 간격, 경로 {length:.0f} m")
         user_wp = write_user_paths(tmp, name, root, log)   # Potree 뷰어에서 찍은 경로 (compiled/waypoints/*.json)
         for u in user_wp: log(f"사용자 웨이포인트 paths/{u['label']}_forward|reverse.txt: {u['points']} 개")
+        missions = mission_bt.write_missions(os.path.join(tmp, "missions"), name, root, load_user_paths(root), log)   # 경로별 액션·모드 → 미션 BT (GUI Mission 목록)
         map_id = secrets.token_hex(16)
         with open(os.path.join(tmp, f"{name}_manifest.txt"), "w") as f:
             f.write(f"map_id={map_id}\nsaved_at={time.strftime('%Y-%m-%dT%H:%M:%S')}\n" + (f"voxel_size={loc_voxel:g}\n" if loc_voxel > 0 else ""))
         tkey, tdir = pick_tiles(root, tiles)
-        shutil.copytree(tdir, os.path.join(tmp, "voxel3d_tiles"))
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "locomotion_map"))
+        import voxel3d_user_erase as UE
+        user_fill = None                                                     # Potree 뷰어에서 고른 '메우기' 후보 (compiled/locomotion/user_fill.json) — 패키지 안에만
+        stage = tdir; fill_tmp = os.path.join(tmp, "_user_fill_tiles")
+        if os.path.realpath(tdir) == os.path.realpath(os.path.join(root, "compiled", "locomotion", "tiles")):
+            import voxel3d_user_fill as UF
+            user_fill = UF.apply(tdir, fill_tmp, os.path.join(root, "compiled"), log)
+            if user_fill is not None: stage = fill_tmp
+        # Potree 뷰어에서 놓은 '지우기' 상자 (compiled/locomotion/user_erase.json) — 메우기 다음에, 패키지 안에만. 상자는 좌표라 어느 타일 변형에도 적용
+        user_erase = UE.apply(stage, os.path.join(tmp, "voxel3d_tiles"), os.path.join(root, "compiled"), log)
+        if user_erase is None:
+            if stage == fill_tmp: os.replace(fill_tmp, os.path.join(tmp, "voxel3d_tiles"))
+            else: shutil.copytree(stage, os.path.join(tmp, "voxel3d_tiles"))
+        shutil.rmtree(fill_tmp, ignore_errors=True)
         if os.path.exists(tdir + "_stair.json"): shutil.copy(tdir + "_stair.json", os.path.join(tmp, "voxel3d_tiles", "stair.json"))
         write_tile_map_id(os.path.join(tmp, "voxel3d_tiles"), map_id)
         idx = json.load(open(os.path.join(tdir, "index.json"))); nt = len(glob.glob(os.path.join(tdir, "t_*.bin")))
@@ -210,8 +227,8 @@ def build(root, name, loc_voxel=0.25, tiles="auto", out=None, make_zip=False, lo
                 "frame": M.get("frame"), "source": M.get("source"),
                 "localization": {"file": f"{name}.pcd", "points": int(len(P)), "voxel_m": loc_voxel if loc_voxel > 0 else None, "from": src},
                 "locomotion": {"dir": "voxel3d_tiles", "variant": tkey or "default", "tiles": nt, "from": os.path.relpath(tdir, root),
-                               "available_variants": sorted(k or "default" for k in tile_variants(root))},
-                "navigation3d": nav3d, "waypoints": waypoints, "user_waypoints": user_wp,
+                               "available_variants": sorted(k or "default" for k in tile_variants(root)), "user_fill": user_fill, "user_erase": user_erase},
+                "navigation3d": nav3d, "waypoints": waypoints, "user_waypoints": user_wp, "missions": missions,
                 "robot": f"<raisin 워크스페이스>/log/map/{name}/ 에 이 폴더 그대로. GUI Load Map → {name}"}
         json.dump(info, open(os.path.join(tmp, "map_info.json"), "w"), ensure_ascii=False, indent=1)
         shutil.rmtree(dst, ignore_errors=True); os.replace(tmp, dst)

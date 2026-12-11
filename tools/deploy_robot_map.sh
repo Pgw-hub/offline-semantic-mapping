@@ -87,6 +87,9 @@ if [ -n "$NEWNAME" ] && [ "$NEWNAME" != "$NAME" ]; then
     [ -e "$STAGE/$NEWNAME/$NAME$suf" ] && mv "$STAGE/$NEWNAME/$NAME$suf" "$STAGE/$NEWNAME/$NEWNAME$suf"
   done
   [ -f "$STAGE/$NEWNAME/map_info.json" ] && sed -i "s/\"name\": \"$NAME\"/\"name\": \"$NEWNAME\"/; s#log/map/$NAME/#log/map/$NEWNAME/#; s/Load Map → $NAME\"/Load Map → $NEWNAME\"/" "$STAGE/$NEWNAME/map_info.json"
+  # 웨이포인트 파일 줄 앞 frame, 미션 XML 의 frame·해시도 새 이름으로 (안 바꾸면 로봇이 옛 이름 지도 좌표로 보거나 GUI 가 '직접 수정됨'으로 봄)
+  for f in "$STAGE/$NEWNAME"/paths/*.txt; do [ -f "$f" ] && sed -i "s/^$NAME /$NEWNAME /" "$f"; done
+  [ -d "$STAGE/$NEWNAME/missions" ] && python3 "$REPO/scripts/package/mission_bt.py" --reframe "$STAGE/$NEWNAME/missions" "$NAME" "$NEWNAME"
   SRC="$STAGE/$NEWNAME"; NAME="$NEWNAME"
 fi
 

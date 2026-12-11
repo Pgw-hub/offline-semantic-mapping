@@ -20,8 +20,6 @@ drop_unseen_tops.py 에 적힌 기준(clearance_low/high 0.03/0.75 m)과 로봇 
 import os as _os, sys as _sys; _sys.path.insert(0, _os.path.abspath(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..")))
 import json, os, sys, time
 import numpy as np
-from scipy.sparse import coo_matrix
-from scipy.sparse.csgraph import connected_components
 from package.robot_map_package import read_pcd_xyz
 from package.auto_waypoints import read_tum_xyz
 
@@ -48,6 +46,8 @@ def any_in_band(K, keys, lo, hi):
 
 
 def build(root, log=print):
+    from scipy.sparse import coo_matrix                    # 만들 때만 scipy 필요 — 포털(off_surface)은 scipy 없는 환경에서도 돈다
+    from scipy.sparse.csgraph import connected_components
     comp = os.path.join(root, "compiled"); t0 = time.time()
     nav = os.path.join(comp, "nav3d", "navigation_map.pcd")
     src = nav if os.path.exists(nav) else os.path.join(comp, "main_map", "main_map.pcd")
@@ -150,11 +150,14 @@ def off_surface(root, P, tol=0.03):
     if not os.path.exists(f): return None
     key = (f, os.path.getmtime(f))
     if _cache.get("key") != key:
-        from scipy.spatial import cKDTree
         W = np.fromfile(f, np.dtype([("x", "<f4"), ("y", "<f4"), ("z", "<f4"), ("c", "u1")]))
-        _cache.update(key=key, tree=cKDTree(np.stack([W["x"], W["y"], W["z"]], 1).astype(np.float64)))
-    d, _ = _cache["tree"].query(np.asarray(P, np.float64).reshape(-1, 3))
-    return [int(i) for i in np.nonzero(d > tol)[0]]
+        xyz = np.stack([W["x"], W["y"], W["z"]], 1).astype(np.float64); o = np.argsort(xyz[:, 0], kind="stable")
+        _cache.update(key=key, xyz=xyz[o])                   # x 로 정렬 → 점마다 x±tol 창만 본다 (scipy 없는 포털 venv 에서도)
+    xyz = _cache["xyz"]; Q = np.asarray(P, np.float64).reshape(-1, 3); bad = []
+    for i, q in enumerate(Q):
+        lo, hi = np.searchsorted(xyz[:, 0], q[0] - tol, side="left"), np.searchsorted(xyz[:, 0], q[0] + tol, side="right")
+        if hi <= lo or np.min(np.sum((xyz[lo:hi] - q) ** 2, 1)) > tol * tol: bad.append(i)
+    return bad
 
 
 if __name__ == "__main__":

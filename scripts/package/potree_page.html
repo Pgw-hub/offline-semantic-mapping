@@ -38,7 +38,31 @@
 #panel .ok{color:#7fd88f;font-size:12px}
 #panel .wl{display:flex;align-items:center;gap:6px;padding:2px 0}
 #panel .wl span{flex:1;word-break:break-all}
+#panel select{background:#12171b;color:#e6eaee;border:1px solid #3a444e;border-radius:5px;font:12px system-ui;padding:1px 3px;max-width:100%}
+#panel input[type=number]{background:#12171b;color:#e6eaee;border:1px solid #3a444e;border-radius:5px;font:12px system-ui;padding:1px 4px;width:64px}
+#panel .mlist{max-height:320px;overflow:auto;margin:4px 0;border:1px solid rgba(255,255,255,.06);border-radius:6px;padding:2px 4px}
+#panel .mpt{display:flex;align-items:center;gap:4px;padding:2px 0}
+#panel .mpt.sel{background:rgba(91,147,179,.22)}
+#panel .mchips{flex:1;display:flex;flex-wrap:wrap;gap:3px}
+#panel .chip{background:#33404b;border-radius:9px;padding:0 6px;font-size:11px;white-space:nowrap}
+#panel .chip a{margin-left:4px;color:#ff8a8a;cursor:pointer}
+#panel .mgo,#panel .madd{background:#232a31;color:#dfe6ec;border:1px solid #38424c;border-radius:5px;padding:0 6px;font:12px system-ui;cursor:pointer;min-width:24px}
+#panel .mseg{display:flex;align-items:center;gap:4px;margin:0 0 0 12px;padding:1px 0 1px 8px;border-left:2px solid #4a5560;font-size:12px}
+#panel .mform{display:flex;align-items:center;gap:4px;margin:2px 0 4px 28px}
+#panel .mform button{background:#2a323a;color:#dfe6ec;border:1px solid #3a444e;border-radius:6px;padding:1px 7px;font:12px system-ui;cursor:pointer}
 #potree_render_area.picking canvas{cursor:crosshair}
+#panel .fseg{display:flex;gap:4px;margin:4px 0;flex-wrap:wrap}
+#panel .fseg button{background:#232a31;color:#c4ced6;border:1px solid #38424c;border-radius:5px;padding:1px 6px;font:12px system-ui;cursor:pointer}
+#panel .fseg button.on{background:#3d6f8c;border-color:#5b93b3;color:#fff}
+#panel .flist{max-height:240px;overflow:auto;margin:2px 0;border:1px solid rgba(255,255,255,.06);border-radius:6px}
+#panel .fl{display:flex;align-items:center;gap:5px;padding:2px 5px;cursor:pointer;font-size:12px}
+#panel .fl:hover{background:rgba(255,255,255,.05)}
+#panel .fl.sel{background:rgba(91,147,179,.28)}
+#panel .fl span.t{flex:1;font-variant-numeric:tabular-nums}
+#panel .fl button{background:#232a31;color:#c4ced6;border:1px solid #38424c;border-radius:5px;padding:0 5px;font:11px system-ui;cursor:pointer}
+#panel .fl button.onF{background:#007f8f;border-color:#00e5ff;color:#fff}
+#panel .fl button.onS{background:#7a2a2a;border-color:#ff5a5a;color:#fff}
+#panel .fdet{font-size:12px;color:#b8c4cc;margin:3px 0}
 #wpPick{position:fixed;z-index:30;display:none;width:280px;background:rgba(18,22,26,.96);color:#e6eaee;border:1px solid #ff40ff;border-radius:8px;padding:8px 10px;
   font:13px/1.45 system-ui,-apple-system,"Noto Sans KR",sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.45)}
 #wpPick .help{color:#9aa7b2;font-size:12px;margin:2px 0 6px}
@@ -68,7 +92,10 @@
   <section id="sMain"></section>
   <section id="sGraph"></section>
   <section id="sWp"></section>
+  <section id="sMis"></section>
   <section id="sLoco"></section>
+  <section id="sFill"></section>
+  <section id="sErase"></section>
   <section id="sView"></section>
 </div>
 <script type="module">
@@ -370,7 +397,7 @@ $id("sWp").addEventListener("input", e => { if (e.target.id === "wLabel") { ed.l
 $id("sWp").addEventListener("change", e => { if (e.target.id === "wWalk") { ed.showWalk = e.target.checked; edDraw(); } });
 $id("sWp").addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b) return;
-  if (b.id === "wOn") { ed.on = !ed.on; ed.sel = -1; ed.pick = null; $id("potree_render_area").classList.toggle("picking", ed.on); if (ed.on) wkLoad(); edDraw(); }
+  if (b.id === "wOn") { ed.on = !ed.on; if (ed.on) erPickOff(); ed.sel = -1; ed.pick = null; $id("potree_render_area").classList.toggle("picking", ed.on); if (ed.on) wkLoad(); edDraw(); }
   if (b.id === "wUndo" && ed.hist.length) { ed.pts = JSON.parse(ed.hist.pop()); ed.sel = -1; edDraw(); }
   if (b.id === "wRev") { edPush(); ed.pts.reverse(); edDraw(); }
   if (b.id === "wClr" && confirm("찍은 점을 모두 지울까요? (되돌리기 가능)")) { edPush(); ed.pts = []; ed.sel = -1; edDraw(); }
@@ -393,21 +420,448 @@ $id("sWp").addEventListener("click", async e => {
     try {
       const j = await edApi(API, {label: ed.label, points: ed.pts}); ed.saved = j.paths; ed.packages = j.packages;
       edMsg(`저장됨: ${ed.label} (${ed.pts.length} 점). ` + (j.updated_packages.length ? `기존 로봇 패키지 ${j.updated_packages.map(d => d.split("/").pop()).join(", ")} 의 paths/ 도 갱신. ` : "") + "다음 Deploy to robot 때 같이 들어갑니다.");
+      if (window.misLoad) misLoad();
     } catch (err) { edMsg(`저장 실패: ${err.message}`, "warn"); }
   }
   if (b.dataset.wload) { const j = ed.saved.find(x => x.label === b.dataset.wload); if (j) { edPush(); ed.pts = j.points.map(p => [...p]); ed.label = j.label; ed.sel = -1; edDraw(); } }
   if (b.dataset.wdel && confirm(`'${b.dataset.wdel}' 경로를 지울까요? 로봇 패키지에서도 빠집니다.`)) {
-    try { const j = await edApi(`${API}/${encodeURIComponent(b.dataset.wdel)}/delete`, {}); ed.saved = j.paths; ed.packages = j.packages; edMsg(`삭제됨: ${b.dataset.wdel}`); }
+    try { const j = await edApi(`${API}/${encodeURIComponent(b.dataset.wdel)}/delete`, {}); ed.saved = j.paths; ed.packages = j.packages; edMsg(`삭제됨: ${b.dataset.wdel}`); if (window.misLoad) misLoad(); }
     catch (err) { edMsg(`삭제 실패: ${err.message}`, "warn"); }
   }
 });
 if (ed.pts.length) wkLoad();
 edDraw(); edLoad();
 window.__wp = {ed, WK, wkLoad, wkCandidates, place};
+// ── 미션 (BT): 저장된 경로에 웨이포인트별 액션 + 구간별 모드·속도 → 포털이 compiled/missions/<경로>.json 에 저장
+//    → 로봇 패키지(Deploy to robot) missions/<경로>.xml (scripts/package/mission_bt.py — 로봇 GUI 지도 창 Mission 도구와 같은 형식)
+//    → 로봇 GUI 지도 창 Mission 목록에서 불러와 Run (GUI 에서 다시 고칠 수도 있음).
+const MAPI = SESSION && location.protocol.startsWith("http") ? `/api/maps/${encodeURIComponent(SESSION)}/missions` : "";
+const MCOL = {flat: 0xd0d0d0, stair: 0xa78bfa, ramp: 0xf5a623};                       // GUI Mission 도구 색
+const MKO = {flat: "평지", stair: "계단", ramp: "경사로"}, SKO = {slow: "느림", medium: "보통", fast: "빠름"};
+const AKO = {rotate: "회전", capture: "촬영", wait: "대기", standup: "일어서기", sitdown: "앉기"};
+const ms = {list: [], paths: [], cat: {}, modes: ["flat", "stair", "ramp"], speeds: ["slow", "medium", "fast"], params: null, packages: [],
+            pick: "", cur: null, dirty: false, show: true, addAt: -1, sel: -1, msg: "", msgCls: "ok"};
+const misGroup = new THREE.Group(); viewer.scene.scene.add(misGroup); let misAnn = [];
+const misLabel = i => (i === 0 ? "S" : String(i));
+const misAct = b => `${AKO[b.type] || b.type}${ms.cat[b.type] && ms.cat[b.type].has_param ? ` ${+b.param}s` : ""}`;
+function misNew(path) {                                                                 // 경로만 있고 미션이 없을 때 기본값
+  const n = path.points.length;
+  return {label: path.label, points: path.points.map(p => [...p]), behaviors: path.points.map(() => []), modes: Array(Math.max(0, n - 1)).fill("flat"),
+          speeds: Array(Math.max(0, n - 1)).fill("medium"), laps: 1, record: false, saved: false};
+}
+function misOpen(label) {
+  const m = ms.list.find(x => x.label === label && !x.orphan), path = ms.paths.find(x => x.label === label);
+  if (!path) { ms.cur = null; return; }
+  ms.cur = m ? {...JSON.parse(JSON.stringify(m)), saved: true} : misNew(path);
+  ms.pick = label; ms.dirty = !!(m && m.path_changed); ms.addAt = -1; ms.sel = -1;
+}
+async function misLoad() {
+  if (!MAPI) { misPanel(); return; }
+  try {
+    const j = await edApi(MAPI);
+    Object.assign(ms, {list: j.missions, paths: j.paths, cat: j.catalog, modes: j.modes, speeds: j.speeds, params: j.params, packages: j.packages});
+    if (!ms.pick || !ms.paths.some(p => p.label === ms.pick)) ms.pick = (ms.paths[0] || {}).label || "";
+    if (ms.cur && !ms.dirty) misOpen(ms.cur.label);
+  } catch (e) { ms.msg = `미션 목록 읽기 실패: ${e.message}`; ms.msgCls = "warn"; }
+  misDraw();
+}
+window.misLoad = misLoad;
+function misWarn(c) {
+  const w = [], P = c.points;
+  if (c.path_changed) w.push(`저장한 뒤 경로가 바뀌어 같은 좌표의 점·구간 설정만 옮겼습니다${c.lost_actions ? ` (못 옮긴 액션 ${c.lost_actions} 개)` : ""} — 확인하고 다시 저장하세요`);
+  const ns = c.modes.filter(m => m !== "flat").length;
+  if (ns) w.push(`계단·경사로 구간 ${ns} 개: 그 구간은 2D 장애물 레이어를 끄고 비전 보행으로 갑니다 (GUI 와 같음) — 구간을 짧게`);
+  c.modes.forEach((m, i) => { const dz = Math.abs(P[i + 1][2] - P[i][2]); if (m === "flat" && dz >= 0.3) w.push(`구간 ${misLabel(i)}→${i + 1}: 높이 차 ${dz.toFixed(1)} m 인데 평지`); });
+  let over = 0; for (let i = 0; i < P.length; i++) for (let k = i + 1; k < P.length; k++) if (Math.hypot(P[i][0] - P[k][0], P[i][1] - P[k][1]) < 1.5 && Math.abs(P[i][2] - P[k][2]) > 2.0) over++;
+  if (over) w.push(`층이 겹친 자리의 점 ${over} 쌍: 로봇 NavigateTo 는 x, y 만 보내므로 층은 로봇 위치추정·내비가 정합니다`);
+  return w;
+}
+function misPanel() {
+  const c = ms.cur, P = ms.params;
+  const opt = (vals, cur, ko) => vals.map(v => `<option value="${v}" ${v === cur ? "selected" : ""}>${ko[v] || v}</option>`).join("");
+  let h = `<h3>미션 (BT) · 웨이포인트 액션 · 구간 모드</h3>`;
+  if (!MAPI) { $id("sMis").innerHTML = h + `<div class="warn">포털(http://localhost:9092)로 열어야 미션을 만들 수 있습니다.</div>`; return; }
+  if (!ms.paths.length) { $id("sMis").innerHTML = h + `<div class="help">위 <b>Waypoints · 직접 찍기</b> 에서 경로를 먼저 저장하세요. 저장한 경로마다 미션을 하나 붙입니다.</div>`; return; }
+  h += `<div class="row"><select id="mPath">${ms.paths.map(p => `<option value="${esc(p.label)}" ${p.label === ms.pick ? "selected" : ""}>${esc(p.label)} (${p.points.length} 점)${ms.list.some(m => m.label === p.label && !m.orphan) ? " ✓ 미션" : ""}</option>`).join("")}</select><button id="mOpen">${c && c.label === ms.pick ? "다시 열기" : "열기"}</button></div>`;
+  if (c) {
+    const n = c.points.length;
+    h += `<div class="row"><b style="flex:1">${esc(c.label)}</b><label style="padding:0"><input type="checkbox" id="mShow" ${ms.show ? "checked" : ""}>지도에 표시</label></div>`;
+    h += misWarn(c).map(w => `<div class="warn">⚠ ${esc(w)}</div>`).join("");
+    h += `<div class="mlist">`;
+    for (let i = 0; i < n; i++) {
+      const p = c.points[i];
+      h += `<div class="mpt ${ms.sel === i ? "sel" : ""}"><button class="mgo" data-mgo="${i}" title="이 점 보기">${misLabel(i)}</button><span class="mchips">` +
+        (c.behaviors[i] || []).map((b, k) => `<span class="chip">${esc(misAct(b))}<a data-mrm="${i}:${k}" title="빼기">×</a></span>`).join("") +
+        `</span><span class="n">z ${p[2].toFixed(1)}</span><button class="madd" data-madd="${i}" title="액션 추가">+</button></div>`;
+      if (ms.addAt === i) h += `<div class="mform"><select id="mType">${Object.keys(ms.cat).map(t => `<option value="${t}">${AKO[t] || t}</option>`).join("")}</select>` +
+        `<input type="number" id="mParam" min="0.1" max="3600" step="1" value="${(ms.cat.rotate || {}).default || 13}" title="초"><span class="n" id="mUnit">초</span><button id="mAddOk">추가</button><button id="mAddNo">취소</button></div>`;
+      if (i < n - 1) {
+        const q = c.points[i + 1], len = Math.hypot(q[0] - p[0], q[1] - p[1]), dz = q[2] - p[2];
+        h += `<div class="mseg"><span class="sw" style="background:#${MCOL[c.modes[i]].toString(16).padStart(6, "0")}"></span>` +
+          `<select data-mmode="${i}">${opt(ms.modes, c.modes[i], MKO)}</select><select data-mspeed="${i}">${opt(ms.speeds, c.speeds[i], SKO)}</select>` +
+          `<span class="n">${len.toFixed(1)} m${Math.abs(dz) >= 0.05 ? ` · ${dz > 0 ? "+" : ""}${dz.toFixed(1)}` : ""}</span></div>`;
+      }
+    }
+    h += `</div>`;
+    h += `<div class="row"><span class="help" style="margin:0">모든 구간</span><select id="mAllMode"><option value="">모드…</option>${opt(ms.modes, "", MKO)}</select><select id="mAllSpeed"><option value="">속도…</option>${opt(ms.speeds, "", SKO)}</select><button id="mSug" title="이어진 두 점 높이 차 0.3 m 이상인 평지 구간 → 계단">높이로 계단 추천</button></div>`;
+    h += `<div class="row"><span class="help" style="margin:0">반복</span><input type="number" id="mLaps" min="1" max="1000" value="${c.laps}" style="width:56px"><label style="padding:0"><input type="checkbox" id="mRec" ${c.record ? "checked" : ""}>실행 중 녹화</label></div>`;
+    h += `<div class="row"><button id="mSave" ${ms.dirty || !c.saved ? "class=\"act\"" : ""}>저장</button><button id="mXml">XML 보기</button>${c.saved ? `<button id="mDel">미션 삭제</button>` : ""}<span class="n">${ms.dirty ? "저장 안 됨" : c.saved ? "저장됨" : "새 미션"}</span></div>`;
+  }
+  if (ms.msg) h += `<div class="${ms.msgCls}">${esc(ms.msg)}</div>`;
+  if (P) h += `<div class="help" style="margin-top:4px">점마다 <b>NavigateTo</b>(x, y) 후 액션 차례로. 모드: 평지 = ${esc(P.controller_flat)} · ${esc(P.planner_flat)}, 계단 = ${esc(P.controller_stair)} · ${esc(P.planner_stair)}, 경사로 = ${esc(P.controller_ramp)} · ${esc(P.planner_ramp)}. 속도 ${P.speed_slow_mps}/${P.speed_medium_mps}/${P.speed_fast_mps} m/s. 저장하면 Deploy to robot 때 <b>missions/${c ? esc(c.label) : "&lt;경로&gt;"}.xml</b> 로 들어가 로봇 GUI 지도 창 Mission 목록에 뜹니다. 값은 로봇 GUI 기본값 — 다르면 compiled/missions/params.json.</div>`;
+  $id("sMis").innerHTML = h;
+}
+function misDraw() {
+  for (const o of [...misGroup.children]) { misGroup.remove(o); o.geometry.dispose(); o.material.dispose(); }
+  misAnn.forEach(a => viewer.scene.annotations.remove(a)); misAnn = [];
+  const c = ms.cur;
+  if (c && ms.show) {
+    const lift = p => [p[0], p[1], p[2] + 0.12];
+    for (const m of ms.modes) {
+      const segs = c.modes.map((x, i) => x === m ? [lift(c.points[i]), lift(c.points[i + 1])] : null).filter(Boolean); if (!segs.length) continue;
+      misGroup.add(lines(segs, MCOL[m], 1.0));
+      const dots = [];
+      segs.forEach(([a, b]) => { const k = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 0.2)); for (let t = 0; t < k; t++) dots.push(a[0] + (b[0] - a[0]) * t / k, a[1] + (b[1] - a[1]) * t / k, a[2] + (b[2] - a[2]) * t / k); });
+      const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(dots), 3));
+      const o = new THREE.Points(g, new THREE.PointsMaterial({color: MCOL[m], size: m === "flat" ? 4 : 7, sizeAttenuation: false, depthTest: false})); o.renderOrder = 12; misGroup.add(o);
+    }
+    misAnn = c.points.map((p, i) => (c.behaviors[i] || []).length || ms.sel === i ? (() => {
+      const a = new Potree.Annotation({position: [p[0], p[1], p[2] + 1.2], title: `${misLabel(i)}: ${(c.behaviors[i] || []).map(misAct).join(" · ") || "—"}`});
+      viewer.scene.annotations.add(a); return a; })() : null).filter(Boolean);
+  }
+  misPanel();
+}
+function misEdit(fn) { fn(ms.cur); ms.dirty = true; ms.msg = ""; misDraw(); }
+function misGo(i) {
+  const [x, y, z] = ms.cur.points[i], d = 6; ms.sel = i;
+  viewer.scene.view.setView([x - d * 0.45, y - d * 0.75, z + Math.min(1.8, d * 0.6)], [x, y, z], 700); misDraw();
+}
+$id("sMis").addEventListener("change", e => {
+  const t = e.target, c = ms.cur;
+  if (t.id === "mPath") { ms.pick = t.value; misPanel(); return; }
+  if (t.id === "mShow") { ms.show = t.checked; misDraw(); return; }
+  if (t.id === "mType") { const has = (ms.cat[t.value] || {}).has_param; $id("mParam").style.display = $id("mUnit").style.display = has ? "" : "none"; if (has) $id("mParam").value = ms.cat[t.value].default; return; }
+  if (!c) return;
+  if (t.dataset.mmode !== undefined) misEdit(c => { c.modes[+t.dataset.mmode] = t.value; });
+  if (t.dataset.mspeed !== undefined) misEdit(c => { c.speeds[+t.dataset.mspeed] = t.value; });
+  if (t.id === "mAllMode" && t.value) misEdit(c => { c.modes = c.modes.map(() => t.value); });
+  if (t.id === "mAllSpeed" && t.value) misEdit(c => { c.speeds = c.speeds.map(() => t.value); });
+  if (t.id === "mLaps") misEdit(c => { c.laps = Math.max(1, Math.min(1000, Math.round(+t.value || 1))); });
+  if (t.id === "mRec") misEdit(c => { c.record = t.checked; });
+});
+$id("sMis").addEventListener("click", async e => {
+  const b = e.target.closest("button, a"); if (!b) return;
+  const c = ms.cur;
+  if (b.id === "mOpen") {
+    if (ms.dirty && !confirm("저장 안 한 미션 변경을 버릴까요?")) return;
+    misOpen(ms.pick); ms.msg = ""; misDraw(); return;
+  }
+  if (!c) return;
+  if (b.dataset.mgo !== undefined) { misGo(+b.dataset.mgo); return; }
+  if (b.dataset.madd !== undefined) { ms.addAt = ms.addAt === +b.dataset.madd ? -1 : +b.dataset.madd; misPanel(); return; }
+  if (b.id === "mAddNo") { ms.addAt = -1; misPanel(); return; }
+  if (b.id === "mAddOk") {
+    const ty = $id("mType").value, has = (ms.cat[ty] || {}).has_param, prm = has ? +$id("mParam").value : 0;
+    if (has && !(prm > 0 && prm <= 3600)) { ms.msg = "시간은 0 초 넘고 3600 초 이하"; ms.msgCls = "warn"; misPanel(); return; }
+    const i = ms.addAt; ms.addAt = -1; misEdit(c => { c.behaviors[i] = [...(c.behaviors[i] || []), {type: ty, param: prm}]; }); return;
+  }
+  if (b.dataset.mrm) { const [i, k] = b.dataset.mrm.split(":").map(Number); misEdit(c => { c.behaviors[i].splice(k, 1); }); return; }
+  if (b.id === "mSug") {
+    let k = 0; misEdit(c => { c.modes = c.modes.map((m, i) => { if (m === "flat" && Math.abs(c.points[i + 1][2] - c.points[i][2]) >= 0.3) { k++; return "stair"; } return m; }); });
+    ms.msg = k ? `${k} 구간을 계단으로 — 경사로면 바꾸세요` : "높이 차 0.3 m 넘는 평지 구간이 없습니다"; ms.msgCls = "ok"; misPanel(); return;
+  }
+  const body = {label: c.label, points: c.points, behaviors: c.behaviors, modes: c.modes, speeds: c.speeds, laps: c.laps, record: c.record};   // points: 서버가 지금 경로와 비교
+  if (b.id === "mSave") {
+    try {
+      const j = await edApi(MAPI, body);
+      Object.assign(ms, {list: j.missions, paths: j.paths, packages: j.packages}); ms.dirty = false; misOpen(c.label);
+      ms.msg = `저장됨: ${c.label}. ` + j.log.filter(l => l.startsWith("경로가")).map(l => l + ". ").join("") + (j.updated_packages.length ? `기존 로봇 패키지 ${j.updated_packages.map(d => d.split("/").pop()).join(", ")} 의 missions/ 도 갱신. ` : "") + "다음 Deploy to robot 때 같이 들어갑니다."; ms.msgCls = "ok";
+    } catch (err) { ms.msg = `저장 실패: ${err.message}`; ms.msgCls = "warn"; }
+    misDraw(); return;
+  }
+  if (b.id === "mXml") {
+    try {
+      const frame = ms.packages.length ? ms.packages[ms.packages.length - 1] : SESSION;
+      const j = await edApi(MAPI, {...body, preview: true, frame});
+      const url = URL.createObjectURL(new Blob([j.xml], {type: "text/xml"})), w = window.open("", "_blank");
+      if (w) w.document.write(`<title>${esc(c.label)}.xml</title><p style="font:13px system-ui">frame = <b>${esc(j.frame)}</b> (로봇 맵 이름 — 패키지 만들 때 그 이름으로 다시 씀) · <a href="${url}" download="${esc(c.label)}.xml">내려받기</a></p><pre style="font:12px/1.4 monospace;white-space:pre-wrap">${esc(j.xml)}</pre>`);
+      else { const a = document.createElement("a"); a.href = url; a.download = `${c.label}.xml`; a.click(); }
+    } catch (err) { ms.msg = `XML 만들기 실패: ${err.message}`; ms.msgCls = "warn"; misPanel(); }
+    return;
+  }
+  if (b.id === "mDel" && confirm(`'${c.label}' 미션을 지울까요? (경로는 남음) 로봇 패키지에서도 빠집니다.`)) {
+    try { const j = await edApi(`${MAPI}/${encodeURIComponent(c.label)}/delete`, {}); Object.assign(ms, {list: j.missions, paths: j.paths, packages: j.packages}); ms.dirty = false; misOpen(c.label); ms.msg = `미션 삭제: ${c.label}`; ms.msgCls = "ok"; }
+    catch (err) { ms.msg = `삭제 실패: ${err.message}`; ms.msgCls = "warn"; }
+    misDraw();
+  }
+});
+misLoad();
+window.__mis = {ms, misLoad, misOpen};
 $id("sLoco").innerHTML = `<h3>② Locomotion map · ${L.loco ? (L.loco.res * 100).toFixed(1) : "–"} cm</h3>` +
   chk("loco", "Locomotion map cells", fmt(L.loco && L.loco.points), !!L.loco) +
   (L.loco ? seg("locoAttr", [["rgba", "Source"], ["elevation", "Height"]]) + `<div class="cls">${Object.entries(L.loco.source_colors || {}).map(([k, c]) => `<label class="dis"><span class="sw" style="background:rgb(${c})"></span>${k}<span class="n">${fmt(L.loco.sources[k])}</span></label>`).join("")}</div>` : "") +
   (L.raw ? chk("raw", "Raw LiDAR (registered)", fmt(L.raw.points)) : "");
+// ── 메울 곳 후보: voxel3d_fill_candidates.py 가 보행 맵에서 찾은 구멍(hole)·성긴 곳(sparse) → 사람이 메우기/두기 고름 → 포털이 compiled/locomotion/user_fill.json 에 저장
+//    → 다음 로봇 패키지(Deploy to robot) 때 패키지 안 타일에만 src 6 으로 들어감 (원본 타일은 그대로). 포털 없이 열면 보기만.
+const FAPI = SESSION && location.protocol.startsWith("http") ? `/api/maps/${encodeURIComponent(SESSION)}/fill` : "";
+const fl = {C: [], dec: {}, saved: {}, savedAt: "", made: "", stale: false, oldDec: false, filter: "fill", sel: -1, show: false, msg: "", msgCls: "ok", raw: null, rawState: "none", pts: null};
+const flGroup = new THREE.Group(); viewer.scene.scene.add(flGroup); let flAnn = null;
+const FREC = {fill: ["메우기 추천", "#3ddc84"], check: ["확인 필요", "#ffc23d"], skip: ["두기 추천", "#8a96a0"]}, FDEC = {fill: "#00e5ff", skip: "#ff5a5a"};
+const flCol = q => fl.dec[q.id] ? FDEC[fl.dec[q.id]] : FREC[q.rec][1];
+const flKey = d => JSON.stringify(Object.keys(d).sort((a, b) => a - b).map(k => [k, d[k]]));
+const flDirty = () => flKey(fl.dec) !== flKey(fl.saved);
+const flVis = q => fl.filter === "all" || (fl.filter === "dec" ? !!fl.dec[q.id] : q.rec === fl.filter);
+function flSet(j) {
+  fl.C = j.candidates || []; fl.made = j.made || ""; fl.stale = !!j.stale; fl.savedAt = j.saved || ""; fl.cs = j.cand_sig || null;
+  fl.oldDec = !!j.decisions_stale && !j.stale;                                    // 옛 타일 기준 결정 → 후보 번호가 달라졌으니 버림
+  fl.dec = fl.oldDec ? {} : {...(j.decisions || {})}; fl.saved = fl.oldDec ? {"_": "old"} : {...fl.dec};
+}
+async function flLoad() {
+  try {
+    if (FAPI) flSet(await edApi(FAPI));
+    else { const r = await fetch("../locomotion/fill_candidates.json", {cache: "no-store"}); if (r.ok) { const S = await r.json(); fl.C = S.candidates || []; fl.made = S.made || ""; } }
+  } catch (e) { fl.msg = `후보 읽기 실패: ${e.message}`; fl.msgCls = "warn"; }
+  if (fl.C.length && !fl.C.some(q => q.rec === "fill")) fl.filter = "check";
+  flDraw();
+}
+async function flRaw() {                                                          // 메울 열 미리보기 (fill_candidates.bin: x y z float32 + id int32)
+  if (fl.rawState !== "none") return; fl.rawState = "loading";
+  try {
+    const r = await fetch("../locomotion/fill_candidates.bin", {cache: "no-store"}); if (!r.ok) throw new Error(r.status);
+    const buf = await r.arrayBuffer(); fl.raw = {f: new Float32Array(buf), i: new Int32Array(buf), n: buf.byteLength / 16}; fl.rawState = "ok";
+  } catch (_) { fl.rawState = "missing"; }
+  flDraw();
+}
+function flDrawScene() {
+  for (const c of [...flGroup.children]) { flGroup.remove(c); c.geometry.dispose(); c.material.dispose(); }
+  if (flAnn) { viewer.scene.annotations.remove(flAnn); flAnn = null; }
+  if (fl.pts) { viewer.scene.scene.remove(fl.pts); fl.pts.geometry.dispose(); fl.pts.material.dispose(); fl.pts = null; }
+  flGroup.visible = fl.show; if (!fl.show) return;
+  const byCol = {}, selQ = fl.C.find(q => q.id === fl.sel);
+  for (const q of fl.C) {
+    if (!flVis(q) && q !== selQ) continue;
+    const z = (q.outline_z ?? q.level_z) + 0.02, c = q === selQ ? "#ffffff" : flCol(q);
+    (byCol[c] = byCol[c] || []).push(...q.outline.map(([x1, y1, x2, y2]) => [[x1, y1, z], [x2, y2, z]]));
+  }
+  for (const [c, pairs] of Object.entries(byCol)) flGroup.add(lines(pairs, new THREE.Color(c), 1.0));
+  if (selQ) {
+    const [x, y, z] = selQ.center; flGroup.add(lines([[[x, y, z], [x, y, z + 1.5]]], new THREE.Color("#ffffff"), 1.0));
+    flAnn = new Potree.Annotation({position: [x, y, z + 1.6], title: `#${selQ.id}`}); viewer.scene.annotations.add(flAnn);
+  }
+  if (fl.rawState === "ok") {                                                     // 메울 열: 보이는 후보만, 결정·추천 색
+    const {f, i, n} = fl.raw, col = {}, P = [], C = [];
+    for (const q of fl.C) if (flVis(q) || q === selQ) col[q.id] = new THREE.Color(q === selQ ? "#ffffff" : flCol(q));
+    for (let k = 0; k < n; k++) { const c = col[i[4 * k + 3]]; if (!c) continue; P.push(f[4 * k], f[4 * k + 1], f[4 * k + 2]); C.push(c.r, c.g, c.b); }
+    if (P.length) {
+      const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(P), 3)); g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(C), 3));
+      fl.pts = new THREE.Points(g, new THREE.PointsMaterial({size: 3, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0.75})); fl.pts.renderOrder = 9; viewer.scene.scene.add(fl.pts);
+    }
+  }
+}
+function flPanel() {
+  const C = fl.C, cnt = k => C.filter(q => q.rec === k).length, nd = Object.keys(fl.dec).length;
+  const nF = Object.values(fl.dec).filter(v => v === "fill").length, nS = nd - nF;
+  let h = `<h3>③ 메울 곳 후보 · 보행 맵</h3>`;
+  if (!C.length) {
+    $id("sFill").innerHTML = h + `<div class="help">${fl.msg ? esc(fl.msg) : "후보가 없습니다 — <b>voxel3d_fill_candidates.py &lt;맵 폴더&gt;</b> 로 찾거나 Potree 를 다시 만드세요"}</div>`; return;
+  }
+  const list = C.filter(flVis), selQ = C.find(q => q.id === fl.sel);
+  h += `<label><input type="checkbox" id="fShow" ${fl.show ? "checked" : ""}>지도에 후보 보기<span class="n">${C.length} 곳 · 구멍 ${C.filter(q => q.type === "hole").length} · 성김 ${C.filter(q => q.type === "sparse").length}</span></label>`;
+  h += `<div class="fseg">${[["fill", `메우기 추천 ${cnt("fill")}`], ["check", `확인 ${cnt("check")}`], ["skip", `두기 추천 ${cnt("skip")}`], ["all", `전체 ${C.length}`], ["dec", `고름 ${nd}`]]
+        .map(([v, t]) => `<button data-ff="${v}" class="${fl.filter === v ? "on" : ""}">${t}</button>`).join("")}</div>`;
+  h += `<div class="help">${Object.entries(FREC).map(([k, [t, c]]) => `<span class="sw" style="display:inline-block;background:${c}"></span> ${t}`).join(" &nbsp;")} &nbsp;<span class="sw" style="display:inline-block;background:${FDEC.fill}"></span> 메우기 고름 &nbsp;<span class="sw" style="display:inline-block;background:${FDEC.skip}"></span> 두기 고름</div>`;
+  h += `<div class="flist">${list.length ? list.map(q => { const d = fl.dec[q.id];
+        return `<div class="fl ${q.id === fl.sel ? "sel" : ""}" data-fi="${q.id}"><span class="sw" style="background:${flCol(q)}"></span><span class="t">#${q.id} ${q.type === "hole" ? "구멍" : "성김"} · ${q.area_m2.toFixed(2)} m² · z ${q.level_z.toFixed(2)}</span>` +
+               `<button data-fd="fill" class="${d === "fill" ? "onF" : ""}">메우기</button><button data-fd="skip" class="${d === "skip" ? "onS" : ""}">두기</button></div>`; }).join("")
+        : `<div class="help" style="padding:4px 6px">이 분류에는 없음</div>`}</div>`;
+  if (selQ) {
+    const q = selQ, w = q.why.length ? q.why.map(esc).join(" · ") : "둘레가 고른 바닥으로 다 막힘";
+    h += `<div class="fdet"><b>#${q.id}</b> ${FREC[q.rec][0]} — ${w}<br>둘레 바닥 ${q.sectors}/8 방향 · 밑 뚫림 ${Math.round(q.see_through * 100)} % · 위 물체 ${Math.round(q.covered * 100)} % · 기울기 ${q.plane_slope_deg.toFixed(0)}° · 메울 높이 ${q.fill_z[0].toFixed(2)}–${q.fill_z[1].toFixed(2)} m · 매핑 경로에서 ${q.path_dist_m.toFixed(1)} m</div>`;
+  }
+  h += `<div class="row"><button id="fNext" ${list.length ? "" : "disabled"}>다음 ▶</button><button id="fRec" ${cnt("fill") ? "" : "disabled"}>추천 전부 메우기</button><button id="fSave" class="${FAPI && flDirty() ? "act" : ""}" ${FAPI && !fl.stale && flDirty() ? "" : "disabled"}>결정 저장</button></div>`;
+  h += `<div class="help">메우기 ${nF} · 두기 ${nS}${fl.savedAt ? ` · 저장 ${esc(fl.savedAt)}` : ""}${FAPI && flDirty() ? ` · <span class="warn">저장 안 됨</span>` : ""}${fl.rawState === "loading" ? " · 메울 열 읽는 중…" : ""}</div>`;
+  h += `<div class="help">목록 줄을 누르면 그곳으로 갑니다. <b>메우기</b>로 고른 곳만 다음 <b>Deploy to robot</b>(로봇 패키지) 때 메워 넣습니다 — 원본 보행 맵은 그대로.</div>`;
+  if (fl.stale) h += `<div class="warn">⚠ 후보를 찾은 뒤(${esc(fl.made)}) 보행 맵이 바뀌었습니다 — 후보를 다시 찾아야 저장됩니다 (Potree 다시 만들기)</div>`;
+  if (fl.oldDec) h += `<div class="warn">⚠ 전에 저장한 결정은 옛 보행 맵·옛 후보 기준이라 버렸습니다 — 다시 골라 저장하세요</div>`;
+  if (!FAPI) h += `<div class="warn">포털(http://localhost:9092)로 열어야 저장됩니다. 지금은 보기만.</div>`;
+  if (fl.msg) h += `<div class="${fl.msgCls}">${esc(fl.msg)}</div>`;
+  $id("sFill").innerHTML = h;
+  const s = $id("sFill").querySelector(".fl.sel"); if (s) s.scrollIntoView({block: "nearest"});
+}
+function flDraw() { flDrawScene(); flPanel(); }
+function flGo(id) {
+  const q = fl.C.find(x => x.id === id); if (!q) return;
+  fl.sel = id; fl.msg = ""; if (!fl.show) { fl.show = true; flRaw(); }
+  const [x, y, z] = q.center, d = Math.max(3, Math.sqrt(q.area_m2) * 4);
+  viewer.scene.view.setView([x - d * 0.45, y - d * 0.75, z + Math.min(1.8, d * 0.6)], [x, y, z], 700);   // 실내 천장·위층 바닥 밑에서 비스듬히 flDraw();
+}
+$id("sFill").addEventListener("change", e => { if (e.target.id === "fShow") { fl.show = e.target.checked; if (fl.show) flRaw(); flDraw(); } });
+$id("sFill").addEventListener("click", async e => {
+  const b = e.target.closest("button"), row = e.target.closest(".fl");
+  if (b && b.dataset.ff) { fl.filter = b.dataset.ff; flDraw(); return; }
+  if (b && b.dataset.fd && row) { const id = +row.dataset.fi; if (fl.dec[id] === b.dataset.fd) delete fl.dec[id]; else fl.dec[id] = b.dataset.fd; fl.sel = id; fl.msg = ""; flDraw(); return; }
+  if (!b && row) { flGo(+row.dataset.fi); return; }
+  if (!b) return;
+  if (b.id === "fNext") { const L2 = fl.C.filter(flVis); if (!L2.length) return; const k = L2.findIndex(q => q.id === fl.sel); flGo(L2[(k + 1) % L2.length].id); }
+  if (b.id === "fRec") { let n = 0; fl.C.forEach(q => { if (q.rec === "fill" && !fl.dec[q.id]) { fl.dec[q.id] = "fill"; n++; } }); fl.msg = `추천 ${n} 곳을 메우기로 골랐습니다 (이미 고른 곳은 그대로) — 저장해야 반영`; fl.msgCls = "ok"; flDraw(); }
+  if (b.id === "fSave") {
+    const dec = Object.fromEntries(Object.entries(fl.dec).filter(([k]) => k !== "_"));
+    try { flSet(await edApi(FAPI, {decisions: dec, cand_sig: fl.cs})); fl.msg = `저장됨 — 메우기 ${Object.values(fl.dec).filter(v => v === "fill").length} 곳. 다음 Deploy to robot(로봇 패키지 만들기) 때 들어갑니다.`; fl.msgCls = "ok"; }
+    catch (err) { fl.msg = `저장 실패: ${err.message}`; fl.msgCls = "warn"; }
+    flDraw();
+  }
+});
+addEventListener("beforeunload", e => { if (FAPI && fl.C.length && flDirty() && Object.keys(fl.dec).length) { e.preventDefault(); e.returnValue = ""; } });
+flLoad();
+window.__fill = {fl, flGo, flDraw};
+// ── 지우기 상자: 사람이 지나간 흔적 같은 뜬 점 덩어리를 상자로 감싸 보행 맵에서 뺀다 → 포털이 compiled/locomotion/user_erase.json 에 저장
+//    → 다음 로봇 패키지(Deploy to robot) 때 패키지 안 타일에서만 상자 안 셀을 뺌 (원본 타일은 그대로, 출처 상관없이). 상자 = 중심 c · 크기 s · z 축 회전 yaw.
+const EAPI = SESSION && location.protocol.startsWith("http") ? `/api/maps/${encodeURIComponent(SESSION)}/erase` : "";
+const er = {B: [], savedKey: "[]", savedAt: "", stale: false, on: false, sel: -1, show: true, cnt: null, cntKey: "", busy: false, seq: 0, msg: "", msgCls: "ok", maxBoxes: 200, sizeRange: [0.05, 30]};
+const erGroup = new THREE.Group(); viewer.scene.scene.add(erGroup); let erAnn = [];
+const ER_DEF = [1.0, 1.0, 0.6], R2D = 180 / Math.PI;
+const erKey = B => JSON.stringify(B.map(b => [b.id, b.c, b.s, b.yaw, b.note || ""]));
+const erDirty = () => erKey(er.B) !== er.savedKey;
+const r3 = v => Math.round(v * 1000) / 1000;
+function erSet(j) {
+  er.B = (j.boxes || []).map(b => ({id: b.id, c: [...b.c], s: [...b.s], yaw: b.yaw, note: b.note || ""})); er.savedKey = erKey(er.B);
+  er.savedAt = j.saved || ""; er.stale = !!j.stale; er.cnt = j.counts || null; er.cntKey = er.savedKey;
+  er.maxBoxes = j.max_boxes || er.maxBoxes; er.sizeRange = j.size_range || er.sizeRange;
+  if (!er.B.some(b => b.id === er.sel)) er.sel = -1;
+}
+async function erLoad() {
+  if (!EAPI) { erDraw(); return; }
+  try { erSet(await edApi(EAPI)); } catch (e) { er.msg = `상자 읽기 실패: ${e.message}`; er.msgCls = "warn"; }
+  erDraw();
+}
+let erTimer = null;
+function erPreview() {                                                            // 상자를 바꾸면 0.4 s 뒤 포털에 지울 셀 수를 물음 (저장 안 함)
+  if (!EAPI) return; clearTimeout(erTimer);
+  const key = erKey(er.B); if (key === er.cntKey) { er.busy = false; return; }
+  er.busy = true; erTimer = setTimeout(async () => {
+    const seq = ++er.seq;
+    try { const j = await edApi(EAPI, {boxes: er.B, preview: true}); if (seq !== er.seq) return; er.cnt = j.counts || null; er.cntKey = key; er.msg = er.msgCls === "warn" ? "" : er.msg; }
+    catch (e) { if (seq !== er.seq) return; er.cnt = null; er.cntKey = ""; er.msg = `셀 수 계산 실패: ${e.message}`; er.msgCls = "warn"; }
+    er.busy = false; erPanel();
+  }, 400);
+}
+function erDrawScene() {
+  for (const c of [...erGroup.children]) { erGroup.remove(c); c.geometry.dispose(); c.material.dispose(); }
+  erAnn.forEach(a => viewer.scene.annotations.remove(a)); erAnn = [];
+  erGroup.visible = er.show; if (!er.show) return;
+  for (const b of er.B) {
+    const sel = b.id === er.sel, col = sel ? 0xffffff : 0xff3b3b;
+    const geo = new THREE.BoxGeometry(b.s[0], b.s[1], b.s[2]);
+    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({color: 0xff3b3b, transparent: true, opacity: sel ? 0.30 : 0.18, depthWrite: false, side: THREE.DoubleSide}));
+    mesh.position.set(...b.c); mesh.rotation.z = b.yaw; mesh.renderOrder = 8; erGroup.add(mesh);
+    const edge = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({color: col, transparent: true, opacity: 1.0, depthTest: false}));
+    edge.position.set(...b.c); edge.rotation.z = b.yaw; edge.renderOrder = 12; erGroup.add(edge);
+    const a = new Potree.Annotation({position: [b.c[0], b.c[1], b.c[2] + b.s[2] / 2 + 0.25], title: `✕${b.id}`}); viewer.scene.annotations.add(a); erAnn.push(a);
+  }
+}
+function erNum(id, v, step, lab) { return `<label style="flex:1;gap:3px">${lab}<input type="number" data-ef="${id}" step="${step}" value="${v}" style="width:100%;min-width:0;background:#12171b;color:#e6eaee;border:1px solid #3a444e;border-radius:5px;padding:1px 3px;font:12px system-ui"></label>`; }
+function erPanel() {
+  const B = er.B, sel = B.find(b => b.id === er.sel), C = er.cnt && er.cntKey === erKey(B) ? er.cnt : null;
+  const n = id => C ? C.per_box[String(id)] : null;
+  let h = `<h3>④ 지우기 상자 · 보행 맵</h3>`;
+  h += `<div class="row"><button id="eOn" class="${er.on ? "act" : ""}">${er.on ? "놓는 중 (끄기)" : "상자 놓기"}</button><label style="margin-left:auto"><input type="checkbox" id="eShow" ${er.show ? "checked" : ""}>상자 보기</label></div>`;
+  h += `<div class="help" style="margin-top:4px">${er.on ? "<b>클릭</b> 그 점에 상자 놓기 (보이는 점 위, 보행 맵 ② 를 켜고 뜬 덩어리를 누르세요) · 상자 가운데(✕번호) <b>클릭</b> 선택 · <b>Delete</b> 선택 상자 삭제 · <b>Esc</b> 선택 해제"
+       : "사람이 지나간 흔적처럼 뜬 점 덩어리를 상자로 감싸면, 상자 안 보행 맵 셀을 <b>출처 상관없이</b> 뺍니다. 바닥이 상자에 들어가지 않게 높이(z)를 맞추세요."}</div>`;
+  h += `<div class="flist">${B.length ? B.map(b => `<div class="fl ${b.id === er.sel ? "sel" : ""}" data-ei="${b.id}"><span class="sw" style="background:#ff3b3b"></span><span class="t">✕${b.id} · ${b.s.map(v => v.toFixed(2)).join("×")} · z ${b.c[2].toFixed(2)} · ${n(b.id) == null ? (er.busy ? "…" : "–") : `<b>${n(b.id).toLocaleString()}</b> 셀`}${b.note ? " · " + esc(b.note) : ""}</span><button data-edel="${b.id}">삭제</button></div>`).join("")
+       : `<div class="help" style="padding:4px 6px">상자 없음 — <b>상자 놓기</b>를 누르고 지도를 클릭하세요</div>`}</div>`;
+  if (sel) {
+    const zr = C && C.per_box_z[String(sel.id)];
+    h += `<div class="fdet"><b>✕${sel.id}</b> 중심 (m)</div><div class="row">${erNum("cx", r3(sel.c[0]), 0.05, "x")}${erNum("cy", r3(sel.c[1]), 0.05, "y")}${erNum("cz", r3(sel.c[2]), 0.025, "z")}</div>`;
+    h += `<div class="fdet">크기 (m) · 회전</div><div class="row">${erNum("sx", r3(sel.s[0]), 0.05, "가로")}${erNum("sy", r3(sel.s[1]), 0.05, "세로")}${erNum("sz", r3(sel.s[2]), 0.025, "높이")}${erNum("yaw", Math.round(sel.yaw * R2D * 10) / 10, 5, "yaw°")}</div>`;
+    h += `<div class="row"><input type="text" id="eNote" maxlength="80" placeholder="메모 (예: 2층 엘리베이터 앞 사람)" value="${esc(sel.note || "")}"></div>`;
+    h += `<div class="fdet">상자 높이 ${(sel.c[2] - sel.s[2] / 2).toFixed(3)}–${(sel.c[2] + sel.s[2] / 2).toFixed(3)} m${zr ? ` · 지울 셀 높이 ${zr[0].toFixed(3)}–${zr[1].toFixed(3)} m` : ""}</div>`;
+    h += `<div class="row"><button id="eGo">이 상자로 가기</button><button id="eDup">복제</button><button id="eDel">삭제</button></div>`;
+  }
+  const src = C && Object.keys(C.by_src).length ? ` (${Object.entries(C.by_src).map(([k, v]) => `${esc(k)} ${v.toLocaleString()}`).join(" · ")})` : "";
+  h += `<div class="help" style="margin-top:4px">상자 ${B.length} 개 · 지울 셀 ${C ? `<b>${C.total.toLocaleString()}</b>${src}` : er.busy ? "계산 중…" : "–"}</div>`;
+  h += `<div class="row"><button id="eSave" class="${EAPI && erDirty() ? "act" : ""}" ${EAPI && erDirty() ? "" : "disabled"}>저장</button><button id="eRevert" ${EAPI && erDirty() ? "" : "disabled"}>저장된 상태로</button></div>`;
+  h += `<div class="help">${er.savedAt ? `저장 ${esc(er.savedAt)}` : "저장된 상자 없음"}${EAPI && erDirty() ? ` · <span class="warn">저장 안 됨</span>` : ""} · 저장한 상자는 다음 <b>Deploy to robot</b>(로봇 패키지) 때만 빠집니다 — 원본 보행 맵·이 뷰어의 점은 그대로.</div>`;
+  if (C) { const empty = B.filter(b => !n(b.id)).map(b => "✕" + b.id); if (empty.length) h += `<div class="warn">⚠ 지울 셀이 없는 상자: ${empty.join(", ")}</div>`; }
+  if (er.stale) h += `<div class="warn">⚠ 상자를 저장한 뒤 보행 맵이 다시 만들어졌습니다 — 상자는 좌표라 그대로 쓰지만, 셀 수를 보고 한 번 확인하세요 (확인 후 저장하면 경고가 사라짐)</div>`;
+  if (!EAPI) h += `<div class="warn">포털(http://localhost:9092)로 열어야 저장·셀 수 계산이 됩니다. 지금은 보기만.</div>`;
+  if (er.msg) h += `<div class="${er.msgCls}">${esc(er.msg)}</div>`;
+  const box = $id("sErase"), ae = document.activeElement;                        // 다시 그려도 입력 중인 칸의 포커스·글자는 그대로
+  const keep = ae && box.contains(ae) && ae.tagName === "INPUT" && (ae.dataset.ef || ae.id) ? {sel: ae.dataset.ef ? `input[data-ef="${ae.dataset.ef}"]` : `#${ae.id}`, v: ae.value, t: ae.type} : null;
+  box.innerHTML = h;
+  if (keep) { const el = box.querySelector(keep.sel); if (el) { if (keep.t !== "checkbox") el.value = keep.v; el.focus({preventScroll: true}); } }
+  else { const s = box.querySelector(".fl.sel"); if (s) s.scrollIntoView({block: "nearest"}); }
+}
+function erDraw() { erDrawScene(); erPreview(); erPanel(); }
+function erPickOff() { if (!er.on) return; er.on = false; $id("potree_render_area").classList.toggle("picking", ed.on); erPanel(); }
+function erGo(id) {
+  const b = er.B.find(x => x.id === id); if (!b) return;
+  er.sel = id; er.msg = ""; if (!er.show) er.show = true;
+  const [x, y, z] = b.c, d = Math.max(3, Math.hypot(b.s[0], b.s[1]) * 2.5);
+  viewer.scene.view.setView([x - d * 0.45, y - d * 0.75, z + Math.min(1.8, d * 0.6)], [x, y, z], 700);
+  erDraw();
+}
+function erAdd(p) {
+  if (er.B.length >= er.maxBoxes) { er.msg = `상자는 ${er.maxBoxes} 개까지`; er.msgCls = "warn"; erPanel(); return; }
+  const id = er.B.reduce((m, b) => Math.max(m, b.id), 0) + 1;
+  er.B.push({id, c: p.map(r3), s: [...ER_DEF], yaw: 0, note: ""}); er.sel = id; er.msg = `✕${id} 을(를) 놓았습니다 — 크기·높이를 맞추고 저장하세요`; er.msgCls = "ok"; erDraw();
+}
+let erDown = null;
+viewer.renderer.domElement.addEventListener("pointerdown", e => { erDown = [e.clientX, e.clientY, performance.now()]; });
+viewer.renderer.domElement.addEventListener("pointerup", e => {
+  if (!er.on || e.button !== 0 || !erDown) return;
+  const [x0, y0, t0] = erDown; erDown = null;
+  if (Math.hypot(e.clientX - x0, e.clientY - y0) > 5 || performance.now() - t0 > 500) return;   // 끌기(회전·이동)는 무시
+  const r = viewer.renderer.domElement.getBoundingClientRect(), m = {x: e.clientX - r.left, y: e.clientY - r.top};
+  const hit = er.B.find(b => { const s = screenOf(b.c); return s && Math.hypot(s[0] - m.x, s[1] - m.y) < 14; });
+  if (hit) { er.sel = er.sel === hit.id ? -1 : hit.id; erDraw(); return; }
+  const pcs = viewer.scene.pointclouds.filter(pc => pc.visible);
+  const I = pcs.length ? Potree.Utils.getMousePointCloudIntersection(m, viewer.scene.getActiveCamera(), viewer, pcs, {pickClipped: false}) : null;
+  if (!I) { er.msg = "거기엔 점이 없습니다 — 보이는 점 위를 클릭하세요"; er.msgCls = "warn"; erPanel(); return; }
+  erAdd([I.location.x, I.location.y, I.location.z]);
+});
+document.addEventListener("keydown", e => {
+  if (!er.on || ["INPUT", "TEXTAREA"].includes(e.target.tagName)) return;
+  if ((e.key === "Delete" || e.key === "Backspace") && er.sel >= 0) { er.B = er.B.filter(b => b.id !== er.sel); er.sel = -1; erDraw(); e.preventDefault(); }
+  if (e.key === "Escape") { er.sel = -1; erDraw(); }
+});
+$id("sErase").addEventListener("input", e => {                                  // 입력 중에는 3D 만 다시 그림 (패널을 다시 쓰면 입력 칸 포커스가 날아감)
+  const sel = er.B.find(b => b.id === er.sel); if (!sel) return;
+  if (e.target.id === "eNote") { sel.note = e.target.value.slice(0, 80); return; }
+  const k = e.target.dataset.ef, v = parseFloat(e.target.value); if (!k || !Number.isFinite(v)) return;
+  if (k[0] === "c") sel.c["xyz".indexOf(k[1])] = v;
+  else if (k[0] === "s") { if (v < er.sizeRange[0] || v > er.sizeRange[1]) return; sel.s["xyz".indexOf(k[1])] = v; }
+  else if (k === "yaw") sel.yaw = Math.atan2(Math.sin(v / R2D), Math.cos(v / R2D));
+  erDrawScene();
+});
+$id("sErase").addEventListener("change", e => {
+  if (e.target.id === "eShow") { er.show = e.target.checked; erDraw(); return; }
+  const sel = er.B.find(b => b.id === er.sel);
+  if (sel && e.target.dataset.ef && e.target.dataset.ef[0] === "s") { const k = "xyz".indexOf(e.target.dataset.ef[1]); sel.s[k] = Math.min(er.sizeRange[1], Math.max(er.sizeRange[0], sel.s[k])); }
+  if (e.target.dataset.ef || e.target.id === "eNote") setTimeout(erDraw, 0);       // Tab·다음 칸 클릭으로 포커스가 옮겨 간 뒤에 다시 그림
+});
+$id("sErase").addEventListener("click", async e => {
+  const b = e.target.closest("button"), row = e.target.closest(".fl");
+  if (b && b.dataset.edel) { const id = +b.dataset.edel; er.B = er.B.filter(x => x.id !== id); if (er.sel === id) er.sel = -1; erDraw(); return; }
+  if (!b && row) { erGo(+row.dataset.ei); return; }
+  if (!b) return;
+  if (b.id === "eOn") {
+    er.on = !er.on; er.msg = "";
+    if (er.on) { if (ed.on) { ed.on = false; ed.sel = -1; ed.pick = null; edDraw(); } if (PC.loco && !state.loco) { state.loco = true; syncAll(); } }
+    $id("potree_render_area").classList.toggle("picking", er.on || ed.on); erPanel();
+  }
+  if (b.id === "eGo" && er.sel >= 0) erGo(er.sel);
+  if (b.id === "eDel" && er.sel >= 0) { er.B = er.B.filter(x => x.id !== er.sel); er.sel = -1; erDraw(); }
+  if (b.id === "eDup" && er.sel >= 0) { const s = er.B.find(x => x.id === er.sel), k = er.B.length; erAdd([s.c[0] + s.s[0], s.c[1], s.c[2]]); if (er.B.length > k) { const n = er.B[k]; n.s = [...s.s]; n.yaw = s.yaw; erDraw(); } }
+  if (b.id === "eRevert") { er.msg = ""; await erLoad(); }
+  if (b.id === "eSave") {
+    try { erSet(await edApi(EAPI, {boxes: er.B})); er.msg = er.B.length ? `저장됨 — 상자 ${er.B.length} 개 · 셀 ${er.cnt ? er.cnt.total.toLocaleString() : "?"} 개. 다음 Deploy to robot(로봇 패키지 만들기) 때 빠집니다.` : "저장됨 — 상자 없음 (지우기 파일 삭제)"; er.msgCls = "ok"; }
+    catch (err) { er.msg = `저장 실패: ${err.message}`; er.msgCls = "warn"; }
+    erDraw();
+  }
+});
+addEventListener("beforeunload", e => { if (EAPI && erDirty()) { e.preventDefault(); e.returnValue = ""; } });
+erLoad();
+window.__erase = {er, erGo, erDraw, erAdd};
 $id("sView").innerHTML = `<h3>View</h3><div class="row">Point size<input type="range" id="pSize" min="1" max="8" step="0.5" value="2"></div>
   <div class="help" style="margin-top:6px"><b>Double-click</b> a point to orbit around it · wheel zoom · left drag rotate · right drag pan.<br>
   Clipping box, profile and distance tools are in the left sidebar (☰).</div>`;

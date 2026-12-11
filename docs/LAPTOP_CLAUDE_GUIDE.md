@@ -274,6 +274,11 @@ Potree 패널 "Waypoints · 직접 찍기" 에서 찍어 저장한 경로는 `co
 로봇 패키지를 만들 때마다 `paths/<이름>_forward.txt · _reverse.txt` 로 들어간다. 저장은 포털(http)로 연 페이지에서만 된다.
 점은 `compiled/potree/walkable.bin`(갈 수 있는 면 점, `scripts/package/walkable_surface.py` — nav3d 기준 근사) 위에만 찍히고, 클릭 자리에 높이가 다른 면이 겹치면 후보 중에서 고른다. 서버도 저장 때 다시 검사한다.
 뷰어 UI 만 고쳤을 때 이미 만든 지도에 반영: `python scripts/package/potree_export.py <결과 이름> --page-only`.
+Potree 패널 "미션 (BT)" 에서 저장한 경로마다 웨이포인트별 액션(회전·촬영·대기·일어서기·앉기)과 구간별 모드(평지·계단·경사로)·속도·반복·녹화를 정하면
+`compiled/missions/<경로>.json` 에 저장되고, 로봇 패키지를 만들 때 `missions/<경로>.xml` 로 들어간다 (`scripts/package/mission_bt.py`).
+이 XML 은 로봇 GUI 지도 창 Mission 도구가 쓰는 파일과 바이트 단위로 같은 형식이라 로봇 GUI Mission 목록에 뜨고, 불러와 고치거나 Run 할 수 있다.
+제어기·플래너 이름·속도 값은 XML 에 그대로 들어간다 (기본 = 로봇 GUI params.yaml). 다르게 쓰려면 `compiled/missions/params.json`.
+GUI 쪽 buildMissionXml 이 바뀌면 `scripts/package/mission_bt_golden.sh <raisin_gui_map_window_mission.cpp>` 로 다시 맞는지 확인.
 
 ## 7. 더 볼 것
 

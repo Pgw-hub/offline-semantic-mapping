@@ -4,6 +4,10 @@
 - /api/maps                 output/*/compiled/map_manifest.json 스캔 → JSON
 - /api/log/<name>           빌드 로그 tail
 - /api/maps/<name>/waypoints  Potree 뷰어에서 찍은 웨이포인트 (GET 목록 · POST {label, points} 저장 · POST …/waypoints/<label>/delete)
+- /api/maps/<name>/missions   경로별 미션 BT 모델 (GET 목록 · POST {label, behaviors, modes, speeds, laps, record} 저장 · preview: true 면 XML 만 · POST …/missions/<label>/delete) → 로봇 패키지 missions/<label>.xml
+- /api/maps/<name>/fill       보행 맵 '메울까요?' 후보 + 사용자 결정 (GET · POST {decisions: {id: fill|skip}} → compiled/locomotion/user_fill.json, 다음 로봇 패키지에 반영)
+- /api/maps/<name>/erase      보행 맵 '지우기' 상자 (GET 저장된 상자+상자별 지울 셀 수 · POST {boxes: [{id, c, s, yaw, note}]} → compiled/locomotion/user_erase.json,
+                              빈 목록이면 파일 삭제 · POST {boxes, preview: true} 저장 없이 셀 수만). 다음 로봇 패키지에만 반영 (원본 타일 그대로)
 - 그 외 경로                저장소 파일 서빙 (CORS) — rerun 뷰어가 .rrd 를 여기서 받는다 (rrd_http.py 대체)
 사용: python tools/map_portal.py [저장소 루트=이 파일의 상위] [포트=9092]
 """
@@ -307,6 +311,7 @@ def refresh_package_paths(root, log):
                 fp = os.path.realpath(os.path.join(d, f))
                 if fp.startswith(os.path.join(os.path.realpath(d), "paths") + os.sep) and os.path.isfile(fp): os.remove(fp)
         info["user_waypoints"] = AW.write_user_paths(d, name, root, log)
+        info["missions"] = refresh_package_missions(d, name, root, info.get("missions"), log)
         tmp = mi + ".tmp"; json.dump(info, open(tmp, "w"), ensure_ascii=False, indent=1); os.replace(tmp, mi)
         if os.getuid() == 0:
             st = os.stat(ROOT)
@@ -315,10 +320,97 @@ def refresh_package_paths(root, log):
             os.chown(mi, st.st_uid, st.st_gid)
         done.append(os.path.relpath(d, ROOT))
     return done
+def refresh_package_missions(d, name, root, old, log):
+    """패키지 폴더 d 의 missions/*.xml 을 세션의 미션 모델로 다시 쓴다 (예전에 넣은 것은 지우고 — 지운 미션도 반영)."""
+    from package import auto_waypoints as AW, mission_bt as MB
+    md = os.path.join(d, "missions")
+    for m in old or []:
+        fp = os.path.realpath(os.path.join(d, m.get("file", "")))
+        if fp.startswith(os.path.realpath(md) + os.sep) and os.path.isfile(fp): os.remove(fp)
+    res = MB.write_missions(md, name, root, AW.load_user_paths(root), log)
+    if os.getuid() == 0 and os.path.isdir(md):
+        st = os.stat(ROOT); os.chown(md, st.st_uid, st.st_gid)
+        for f in os.listdir(md): os.chown(os.path.join(md, f), st.st_uid, st.st_gid)
+    return res
+def missions_reply(root, extra=None):
+    """Potree 미션 패널: 저장된 경로마다 미션 모델(경로가 바뀌었으면 좌표로 다시 맞춘 것) + 고를 수 있는 값 + XML 에 들어갈 파라미터."""
+    from package import auto_waypoints as AW, mission_bt as MB
+    pk = [os.path.basename(os.path.dirname(p)) for p in sorted(glob.glob(os.path.join(root, "compiled", "export", "robot", "*", "map_info.json")), key=os.path.getmtime)]
+    paths = AW.load_user_paths(root)
+    return {"missions": MB.load_models(root, paths), "paths": paths,
+            "catalog": {k: {"has_param": v[0], "default": v[1], "drives": v[2]} for k, v in MB.CATALOG.items()},
+            "modes": list(MB.MODES), "speeds": list(MB.SPEEDS), "params": MB.load_params(root), "packages": pk, **(extra or {})}
 def user_paths_reply(root, extra=None):
     from package import auto_waypoints as AW
     pk = [os.path.relpath(os.path.dirname(p), ROOT) for p in sorted(glob.glob(os.path.join(root, "compiled", "export", "robot", "*", "map_info.json")))]
     return {"paths": AW.load_user_paths(root), "packages": pk, "max_points": AW.MAX_SERVICE_WAYPOINTS, **(extra or {})}
+
+def _fill_mod():
+    d = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "locomotion_map")
+    if d not in sys.path: sys.path.insert(0, d)
+    import voxel3d_user_fill as UF; return UF
+
+def fill_reply(root):
+    """후보 목록(fill_candidates.json) + 저장된 결정 + 지금 타일과 맞는지."""
+    UF = _fill_mod(); comp = os.path.join(root, "compiled"); S, U = UF.load(comp); tiles = os.path.join(comp, "locomotion", "tiles")
+    now = UF.tiles_sig(tiles) if os.path.exists(os.path.join(tiles, "index.json")) else None; cs = UF.cand_sig(comp)
+    return {"candidates": (S or {}).get("candidates", []), "made": (S or {}).get("made"), "tiles_sig": (S or {}).get("tiles_sig"), "tiles_sig_now": now,
+            "stale": bool(S) and S.get("tiles_sig") != now, "decisions": (U or {}).get("decisions", {}), "saved": (U or {}).get("saved"),
+            "cand_sig": cs, "decisions_stale": bool(U) and (U.get("tiles_sig") != now or U.get("cand_sig") != cs),
+            "preview": os.path.exists(os.path.join(comp, "locomotion", "fill_candidates.bin"))}
+
+def save_fill(root, decisions, seen_cand_sig=None):
+    UF = _fill_mod(); comp = os.path.join(root, "compiled"); S, _ = UF.load(comp)
+    if not S: raise ValueError("후보 파일이 없습니다 (scripts/locomotion_map/voxel3d_fill_candidates.py 로 먼저 찾기)")
+    now = UF.tiles_sig(os.path.join(comp, "locomotion", "tiles"))
+    if S.get("tiles_sig") != now: raise ValueError("후보를 찾은 뒤 보행 맵이 바뀜 — 후보를 다시 찾으세요")
+    cs = UF.cand_sig(comp)
+    if seen_cand_sig != cs: raise ValueError("페이지를 연 뒤 후보를 다시 찾음 (번호가 바뀜) — 페이지를 새로고침하고 다시 고르세요")
+    if not isinstance(decisions, dict): raise ValueError("decisions")
+    ids = {str(q["id"]) for q in S["candidates"]}; out = {}
+    for k, v in decisions.items():
+        if str(k) not in ids: raise ValueError(f"없는 후보 {k}")
+        if v not in ("fill", "skip"): raise ValueError(f"후보 {k}: fill 또는 skip")
+        out[str(k)] = v
+    f = os.path.join(comp, "locomotion", "user_fill.json"); tmp = f + ".tmp"
+    json.dump({"tiles_sig": now, "cand_sig": cs, "decisions": out, "saved": time.strftime("%Y-%m-%d %H:%M:%S"),
+               "fill": sum(v == "fill" for v in out.values()), "skip": sum(v == "skip" for v in out.values())}, open(tmp, "w"), ensure_ascii=False, indent=1)
+    os.replace(tmp, f); return f
+
+def _erase_mod():
+    _fill_mod()
+    import voxel3d_user_erase as UE; return UE
+
+def erase_counts(tiles, boxes):
+    """상자별 지울 셀 수·높이 범위 + 출처별 합 (지금 보행 맵 타일 기준, numpy 만). 타일이 없으면 None."""
+    if not os.path.exists(os.path.join(tiles, "index.json")): return None
+    UE = _erase_mod(); np = UE.np
+    if not boxes: return {"per_box": {}, "per_box_z": {}, "by_src": {}, "total": 0}
+    idx, R, X = UE.read_tiles(tiles); h = UE.inside(X, boxes); names = idx.get("source_codes") or {}
+    per, pz = {}, {}
+    for b in boxes:
+        m = h == b["id"]; per[str(b["id"])] = int(m.sum())
+        pz[str(b["id"])] = [round(float(X[m, 2].min() - idx["res_z"] / 2), 3), round(float(X[m, 2].max() + idx["res_z"] / 2), 3)] if m.any() else None
+    src = {names.get(str(int(k)), f"src {int(k)}").split("(")[0].strip(): int(n) for k, n in zip(*np.unique(R["src"][h > 0], return_counts=True))} if (h > 0).any() else {}
+    return {"per_box": per, "per_box_z": pz, "by_src": src, "total": int((h > 0).sum())}
+
+def erase_reply(root, boxes=None, preview=False):
+    """저장된 지우기 상자(또는 preview 로 받은 상자) + 지금 타일에서 상자별 지울 셀 수."""
+    UE = _erase_mod(); comp = os.path.join(root, "compiled"); U = UE.load(comp); tiles = os.path.join(comp, "locomotion", "tiles")
+    now = UE.tiles_sig(tiles) if os.path.exists(os.path.join(tiles, "index.json")) else None
+    if boxes is None: boxes = UE.check_boxes(U.get("boxes") or []) if U.get("boxes") else []
+    return {"boxes": boxes, "saved": U.get("saved"), "tiles_sig": U.get("tiles_sig"), "tiles_sig_now": now,
+            "stale": bool(U.get("boxes")) and bool(U.get("tiles_sig")) and U.get("tiles_sig") != now, "preview": preview,
+            "counts": erase_counts(tiles, boxes), "max_boxes": UE.MAX_BOXES, "size_range": list(UE.SIZE_RANGE)}
+
+def save_erase(root, boxes):
+    """검사 후 compiled/locomotion/user_erase.json 에 저장 (tiles_sig 함께). 빈 목록이면 파일을 지움 → 경로 또는 None."""
+    UE = _erase_mod(); comp = os.path.join(root, "compiled"); out = UE.check_boxes(boxes)
+    if not out:
+        f = UE.path(comp)
+        if os.path.exists(f): os.remove(f)
+        return None
+    return UE.save(comp, out, os.path.join(comp, "locomotion", "tiles"))
 
 class H(http.server.SimpleHTTPRequestHandler):
     def deploy_block_reason(self):
@@ -434,6 +526,19 @@ class H(http.server.SimpleHTTPRequestHandler):
             if not os.path.exists(f): return self.send_json({"error": "no log"}, 404)
             lines = open(f, errors="replace").read().splitlines()[-200:]
             return self.send_json({"name": name, "lines": lines})
+        if p.startswith("/api/maps/") and p.endswith("/fill"):               # 보행 맵 '메울까요?' 후보 + 사용자 결정 (Potree 패널)
+            name = os.path.basename(p[len("/api/maps/"):-len("/fill")]); root = os.path.join(OUT, name)
+            if not os.path.isdir(os.path.join(root, "compiled")): return self.send_json({"error": "no map"}, 404)
+            return self.send_json(fill_reply(root))
+        if p.startswith("/api/maps/") and p.endswith("/erase"):              # 보행 맵 '지우기' 상자 + 상자별 지울 셀 수 (Potree ④ 패널)
+            name = os.path.basename(p[len("/api/maps/"):-len("/erase")]); root = os.path.join(OUT, name)
+            if not os.path.isdir(os.path.join(root, "compiled")): return self.send_json({"error": "no map"}, 404)
+            try: return self.send_json(erase_reply(root))
+            except ValueError as e: return self.send_json({"error": f"user_erase.json 이상: {e}"}, 500)
+        if p.startswith("/api/maps/") and p.endswith("/missions"):           # 경로별 미션(웨이포인트 액션·구간 모드) 모델 목록 (Potree 미션 패널)
+            name = os.path.basename(p[len("/api/maps/"):-len("/missions")]); root = os.path.join(OUT, name)
+            if not os.path.isdir(os.path.join(root, "compiled")): return self.send_json({"error": "no map"}, 404)
+            return self.send_json(missions_reply(root))
         if p.startswith("/api/maps/") and p.endswith("/waypoints"):          # Potree 뷰어에서 찍은 사용자 웨이포인트 목록
             name = os.path.basename(p[len("/api/maps/"):-len("/waypoints")]); root = os.path.join(OUT, name)
             if not os.path.isdir(os.path.join(root, "compiled")): return self.send_json({"error": "no map"}, 404)
@@ -512,6 +617,53 @@ class H(http.server.SimpleHTTPRequestHandler):
             try: jid = start_deploy(args, target, password)
             except ValueError as e: return self.send_json({"error": str(e)}, 409)
             return self.send_json({"ok": True, "id": jid, "robot": target, "saved": bool(save and not robot)})
+        if p.startswith("/api/maps/") and p.endswith("/fill"):   # 메우기 결정 저장 {decisions: {"<id>": "fill"|"skip"}, cand_sig} → compiled/locomotion/user_fill.json (다음 로봇 패키지에 반영)
+            name = os.path.basename(p[len("/api/maps/"):-len("/fill")]); root = os.path.join(OUT, name)
+            if not os.path.isdir(os.path.join(root, "compiled")): return self.send_json({"error": "no map"}, 404)
+            try: f = save_fill(root, body.get("decisions"), body.get("cand_sig"))
+            except ValueError as e: return self.send_json({"error": str(e)}, 409 if "바뀜" in str(e) else 400)
+            if os.getuid() == 0: st = os.stat(ROOT); os.chown(f, st.st_uid, st.st_gid)
+            return self.send_json({**fill_reply(root), "ok": True})
+        if p.startswith("/api/maps/") and p.endswith("/erase"):   # 지우기 상자 저장 {boxes: [{id, c:[x,y,z], s:[sx,sy,sz], yaw, note}]} · {boxes, preview: true} 는 저장 없이 셀 수만
+            name = os.path.basename(p[len("/api/maps/"):-len("/erase")]); root = os.path.join(OUT, name)
+            if not os.path.isdir(os.path.join(root, "compiled")): return self.send_json({"error": "no map"}, 404)
+            UE = _erase_mod()
+            try:
+                boxes = UE.check_boxes(body.get("boxes"))
+                if body.get("preview"): return self.send_json(erase_reply(root, boxes, preview=True))
+                f = save_erase(root, boxes)
+            except ValueError as e: return self.send_json({"error": str(e)}, 400)
+            except Exception as e: return self.send_json({"error": f"내부 오류: {e}"}, 500)
+            if f and os.getuid() == 0: st = os.stat(ROOT); os.chown(f, st.st_uid, st.st_gid)
+            return self.send_json({**erase_reply(root), "ok": True, "file": os.path.relpath(f, ROOT) if f else None})
+        if p.startswith("/api/maps/") and "/missions" in p:    # 미션 저장 {label, behaviors, modes, speeds, laps, record} · {…, preview: true} → XML 미리보기 · 삭제 /missions/<label>/delete
+            rest = p[len("/api/maps/"):]; name = os.path.basename(rest.split("/missions")[0]); root = os.path.join(OUT, name)
+            if not os.path.isdir(os.path.join(root, "compiled")): return self.send_json({"error": "no map"}, 404)
+            from package import auto_waypoints as AW, mission_bt as MB
+            msgs = []
+            try:
+                if rest.endswith("/missions"):
+                    path = next((j for j in AW.load_user_paths(root) if j["label"] == body.get("label")), None)
+                    if not path: return self.send_json({"error": f"저장된 경로 '{body.get('label')}' 가 없습니다 — 경로부터 저장하세요"}, 400)
+                    if body.get("preview"):
+                        m = MB.fit_to_path(MB.check_model(body, body["points"]), path["points"])[0] if body.get("points") is not None else MB.check_model(body, path["points"])
+                        frame = body.get("frame") or name
+                        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", frame): return self.send_json({"error": "frame 이름"}, 400)
+                        wps = [{"frame": frame, "x": q[0], "y": q[1], "behaviors": m["behaviors"][i]} for i, q in enumerate(m["points"])]
+                        return self.send_json({"xml": MB.build_xml(m["label"], wps, m["modes"], m["speeds"], m["laps"], m["record"], None, MB.load_params(root)), "frame": frame})
+                    if body.get("points") is not None:          # 패널이 본 점 — 그 사이 경로가 바뀌었으면 좌표로 다시 맞춰 저장 (번호로 붙이면 액션이 다른 점에 감)
+                        m0, same, lost = MB.fit_to_path(MB.check_model(body, body["points"]), path["points"])
+                        if not same: msgs.append(f"경로가 그 사이 바뀌어 같은 좌표의 점·구간에 맞춰 저장" + (f" (못 옮긴 액션 {lost} 개)" if lost else ""))
+                        body = {**body, **m0}
+                    f = MB.save_model(root, body, path["points"])
+                    if os.getuid() == 0: st = os.stat(ROOT); os.chown(f, st.st_uid, st.st_gid); os.chown(os.path.dirname(f), st.st_uid, st.st_gid)
+                elif rest.endswith("/delete"):
+                    MB.delete_model(root, rest.split("/missions/")[-1][:-len("/delete")])
+                else: return self.send_json({"error": "unknown"}, 404)
+                upd = refresh_package_paths(root, msgs.append)
+            except ValueError as e: return self.send_json({"error": str(e)}, 400)
+            except Exception as e: return self.send_json({"error": f"내부 오류: {e}"}, 500)
+            return self.send_json(missions_reply(root, {"ok": True, "updated_packages": upd, "log": msgs}))
         if p.startswith("/api/maps/") and "/waypoints" in p:   # 사용자 웨이포인트 저장 {label, points} · 삭제 /waypoints/<label>/delete
             rest = p[len("/api/maps/"):]; name = os.path.basename(rest.split("/waypoints")[0]); root = os.path.join(OUT, name)
             if not os.path.isdir(os.path.join(root, "compiled")): return self.send_json({"error": "no map"}, 404)
