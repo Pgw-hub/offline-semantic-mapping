@@ -1,0 +1,27 @@
+# 2026-12-04 17:32 KAIST 실외 — 실로봇(railab_raibo) 녹화 2207 s (log_000–036, 119 GB, d455_front rgb·depth raw). 실시간 SLAM 출력 없음.
+# 원본: /data3/mcap-logging-data/20261204/railab_raibo_20261204_173230
+# SLAM: 노트북 오프라인 lidar_slam 재생(12/04, GPS 없음) 결과 /data3/mcap-logging-data/20261204/derived/offline_slam_1204_173230 (slam_out.bin)
+#       → 서버에서 mcap 변환만 /data2/users/gw.park/offline_slam/1204_173230/mcap
+# 옵션: 같은 캘리브 규약의 실로봇 수서 1014(session_t3_suseo_1014_road)와 같게 (livox_flip true, 로봇 몸체 mask 60, LiDAR depth 라벨, 도로 사전).
+root: /data2/users/gw.park/maps/t3_offslam_1204_kaist_173230
+mcap_dir: /data2/users/gw.park/offline_slam/1204_173230/mcap
+calib: /data3/mcap-logging-data/20261204/railab_raibo_20261204_173230/config_snapshot/raisin_root/calibration
+logs: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]
+options:
+  map_id: "railab_raibo 20261204_173230 KAIST 실외 37 분 · OFFLINE lidar_slam · Mask2Former Mapillary panoptic · main 5 cm + locomotion 2.5 cm"
+  robot_map:
+    traj: /data2/users/gw.park/offline_slam/1204_173230/mcap/offline_slam_map/offline.txt
+  lidar_extrinsic: calib
+  livox_flip: true
+  lidar_fusion: false
+  mask_bottom_px: 60
+  drop_classes: person
+  vlm_edges: false
+  prob_hit: 0.85
+  prob_miss: 0.45
+  video_speed: 15
+  classdict: mapillary_road_v1
+  label_edge_px: 4
+  require_depth: lidar
+  pose_graph: true
+  aux_lidar: "off"
