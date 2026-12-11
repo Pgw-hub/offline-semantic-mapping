@@ -509,7 +509,7 @@ function depRobotChanged(){const v=depEl("depRobot").value, rb=ROBOTS.robots.fin
   depEl("depWs").value=rb&&rb.ws?rb.ws:""; depEl("depWs").placeholder=ROBOTS.defaults.ws||"raisin_master"; try{localStorage.setItem("dep_robot",v);}catch(_){} depReset();}
 async function openDeploy(nm,j){const i=j.info; DEP={nm,dir:j.dir,deploy:j.deploy,checked:false,busy:false};
   depEl("depTitle").textContent=`${nm} — 로봇에 넣기`;
-  depEl("depInfo").innerHTML=`위치추정 <b>${escH(nm)}.pcd</b> ${fmt(i.localization.points)} 점 (${i.localization.voxel_m||"dense"} m) · 보행 voxel3d_tiles <b>${escH(i.locomotion.variant||"default")}</b> (타일 ${i.locomotion.tiles}개) · zip ${(j.bytes/1e6).toFixed(1)} MB`+(j.log||[]).filter(x=>x.startsWith("주의")).map(x=>`<br><span style="color:#8f3d1c">${escH(x)}</span>`).join("");
+  depEl("depInfo").innerHTML=`위치추정 <b>${escH(nm)}.pcd</b> ${fmt(i.localization.points)} 점 (${i.localization.voxel_m||"dense"} m) · 보행 voxel3d_tiles <b>${escH(i.locomotion.variant||"default")}</b> (타일 ${i.locomotion.tiles}개)${i.locomotion.user_fill?` · 사용자 메우기 <b>${i.locomotion.user_fill.candidates.length}</b> 곳 (셀 ${fmt(i.locomotion.user_fill.cells)})`:""} · zip ${(j.bytes/1e6).toFixed(1)} MB`+(j.log||[]).filter(x=>x.startsWith("주의")).map(x=>`<br><span style="color:#8f3d1c">${escH(x)}</span>`).join("");
   const z=depEl("depZip"); z.href=fileURL(j.path); z.setAttribute("download",j.path.split("/").pop());
   depEl("depLog").hidden=true; depEl("depLog").textContent=""; depEl("depStatus").textContent=""; depEl("depBlocked").hidden=true; depEl("depPass").value="";
   depEl("depModal").classList.add("on"); await depLoadRobots(); depEl("depHost").textContent=ROBOTS.host?` (${ROBOTS.host})`:"";

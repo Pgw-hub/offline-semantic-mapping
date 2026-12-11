@@ -15,7 +15,8 @@ class LocomotionMapSteps:
     #   stair        계단 보완: {risers: 앞면 판, clean: 디딤판 위 떠 있는 셀(halo) 제거, roi: [x0,x1,y0,y1] (계단이 여럿이라 엉뚱한 것을 잡을 때만),
     #                nav3d_seeds: nav3d(N) 계단 장소 중 못 찾은 곳은 그 자리에서 2 단짜리까지 다시 찾음 (U자 계단실의 짧은 구간)}
     #                false 면 계단 보완 없이 복셀 지도 그대로
-    #   floor_fill   바닥 빈칸 채움 (voxel3d_floor_fill.py, src 3): {min_sub: 0.1 m 칸 16 열 중 차 있어야 할 열, spread: 높이 퍼짐 상한, reach: 모서리 보호 거리(열)}
+    #   floor_fill   바닥 빈칸 채움 (voxel3d_floor_fill.py, src 3): {min_sub: 0.1 m 칸 16 열 중 차 있어야 할 열, spread: 높이 퍼짐 상한, reach: 모서리 보호 거리(열),
+    #                coarse: 큰 칸 단계 크기 목록 예 [0.2, 0.4] — 점이 성기거나 30 cm 넘는 구멍 (기본 꺼짐, 12/08 서울 v5 시험 중)}
     #                계단 자리·면 끝 밖은 채우지 않음. false 면 끔
     opt_default_locomotion = {"res": 0.025, "max_range": 5.0, "free_range": 5.0, "tile_m": 10.0, "stair": {"risers": True, "clean": True, "roi": None, "nav3d_seeds": True},
                               "floor_fill": {"min_sub": 4, "spread": 0.06, "reach": 6}}
@@ -80,7 +81,8 @@ class LocomotionMapSteps:
             tmp = tiles + "_ff"
             if os.path.exists(tmp): shutil.rmtree(tmp)
             self.run([PY, f"{CODE}/locomotion_map/voxel3d_floor_fill.py", tiles, tmp, "--stair", sj, "--min-sub", str(ff["min_sub"]), "--spread", str(ff["spread"]),
-                      "--reach", str(ff["reach"])], env={"CUDA_VISIBLE_DEVICES": ""}, logname="L_floor_fill.log")
+                      "--reach", str(ff["reach"])] + (["--coarse", ",".join(map(str, ff["coarse"]))] if ff.get("coarse") else []),
+                     env={"CUDA_VISIBLE_DEVICES": ""}, logname="L_floor_fill.log")
             shutil.rmtree(tiles); os.rename(tmp, tiles)
             self.say(f"  바닥 채움: {json.load(open(os.path.join(tiles, 'index.json')))['floor_fill']}")
         if not self.dry and os.path.exists(sj):

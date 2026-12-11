@@ -39,6 +39,7 @@ SUPPORT_R, SUPPORT_DZ, SUPPORT_MIN = 0.15, 0.02, 12
 SEG_MIN_AREA, SEG_MAX_IQR, WIDE_AREA = 0.035, 0.03, 4.0
 RISE = (0.10, 0.26); GAP_MAX, CENTRE = 0.35, (0.12, 0.80)   # 디딤판 하나가 안 잡혀도 잇도록 Δz·거리는 2단까지 허용
 TOL_FILL, TOL_KEEP, HALO_TOP = 0.03, 0.035, 0.15
+LANDING_OVER = float(os.environ.get("STAIR_LANDING_OVER", 0.10))   # extend 아래로: 새 단 위·뒤에 맨 아래 단 높이 면이 이 비율 이상이면 계단참 → 멈춤 (12/08 6맵: 진짜 아래 단 ≤ 0.002, 서울 계단참 밑면 0.295)
 
 
 def read_tiles(d):
@@ -203,8 +204,24 @@ def extend(M, TOP, min_cover=0.15):
             cols_in = max(int((M["depth"] * (M["l1"] - M["l0"])) / CELL_AREA), 1)
             cover = (inr & near).sum() / cols_in; cont = (behind & near).sum() / max(int(0.3 * (M["l1"] - M["l0"]) / CELL_AREA), 1)
             if cover < min_cover or cont > 0.5: break
+            if direction < 0:
+                # 아래로 늘릴 때: 지금 맨 아래 단 높이 면이 새 단 위·뒤(새 앞모서리 0.3 m 앞 ~ 맨 아래 단 앞모서리)로 이어지면 그 단은 계단참 끝이고,
+                # 새 단은 그 밑(슬래브 밑면·아래층 천장)을 잡은 것 → 멈춤. 진짜 아래 단 위는 비어 있다 (12/08 서울 계단참: 4.87 밑 4.66 밑면을 첫 단으로 잡음)
+                t_hi = last["nose"] - 0.03; over = band & (t >= nose - 0.3) & (t < t_hi) & (np.abs(TOP[:, 2] - last["h"]) <= TOL_FILL)
+                land = over.sum() / max(int((t_hi - (nose - 0.3)) * (M["l1"] - M["l0"]) / CELL_AREA), 1)
+                M.setdefault("extend_down", []).append(dict(h=round(float(h), 3), upper_h=round(float(last["h"]), 3), upper_cover=round(float(land), 3), stop=bool(land >= LANDING_OVER)))
+                if land >= LANDING_OVER:                                             # 이 자리는 계단참 → 계단참 높이로 그 띠를 채움 (아래 main)
+                    M["landing_fill"] = dict(t0=float(nose - 0.3), t1=float(t_hi), h=float(np.median(TOP[over, 2])), cover=round(float(land), 3)); break
             tr = dict(k=kk, h=float(np.median(TOP[inr & near, 2])), nose=float(nose), observed_depth=0.0, inferred=True)
             M["treads"] = M["treads"] + [tr] if direction > 0 else [tr] + M["treads"]; added.append(kk)
+    if "landing_fill" not in M:
+        # 아래로 다 늘린 뒤 맨 아래 단 앞(앞모서리 한 단+0.3 m 앞까지)에 같은 높이 면이 이어지면 그 단은 계단참과 높이가 같은 단 → 그 띠를 계단참 높이로 채움.
+        # 진짜 맨 아래 단 앞 바닥은 한 단 낮다. (12/08 서울 계단 9: 2.27 계단참 점이 성기고 0.6 m 밑에 아래 계단참이 보여 바닥 채움이 뚫린 곳으로 보고 비워 둠)
+        low = M["treads"][0]; t_hi = low["nose"] - 0.03; t_lo = low["nose"] - M["run"] - 0.3
+        over = band & (t >= t_lo) & (t < t_hi) & (np.abs(TOP[:, 2] - low["h"]) <= TOL_FILL)
+        land = over.sum() / max(int((t_hi - t_lo) * (M["l1"] - M["l0"]) / CELL_AREA), 1); M["front_cover"] = round(float(land), 3)
+        if land >= LANDING_OVER:
+            M["landing_fill"] = dict(t0=float(t_lo), t1=float(t_hi), h=float(np.median(TOP[over, 2])), cover=round(float(land), 3), front=True)
     k0 = M["treads"][0]["k"]
     for tr in M["treads"]: tr["k"] -= k0
     M["extended"] = added
@@ -344,6 +361,18 @@ def main():
               inr = (t_all >= t0) & (t_all < t1) & (l_all >= M["l0"]) & (l_all <= M["l1"])
               halo = inr & (z > tr["h"] + TOL_KEEP) & (z < tr["h"] + HALO_TOP) & (np.abs(z[:, None] - heights[None, :]).min(1) > TOL_KEEP)
               tr["halo_removed"] = int(halo.sum()); keep &= ~halo
+      if M.get("landing_fill"):   # 계단참 위 띠 (extend 가 그 밑 가짜 아래 단을 거른 자리): 계단참 높이 ±3 cm 셀이 없는 열을 계단참 높이로
+          LF = M["landing_fill"]; t0, t1 = LF["t0"], LF["t1"]
+          corners = np.array([[t0, M["l0"]], [t0, M["l1"]], [t1, M["l0"]], [t1, M["l1"]]]) @ np.array([u, v])
+          ix0, iy0 = np.floor(corners.min(0) / r).astype(int) - 1; ix1, iy1 = np.floor(corners.max(0) / r).astype(int) + 1
+          gi, gj = np.meshgrid(np.arange(ix0, ix1 + 1), np.arange(iy0, iy1 + 1), indexing="ij"); cx = (gi.ravel() + 0.5) * r; cy = (gj.ravel() + 0.5) * r
+          tt = np.c_[cx, cy] @ u; ll = np.c_[cx, cy] @ v; inside = (tt >= t0) & (tt < t1) & (ll >= M["l0"]) & (ll <= M["l1"])
+          gi, gj = gi.ravel()[inside], gj.ravel()[inside]
+          q = gi.astype(np.int64) * 2000003 + gj; lo = np.searchsorted(cs, q, "left"); hi = np.searchsorted(cs, q, "right")
+          has = np.array([np.any(np.abs(zs_sorted[a_:b_] - LF["h"]) <= TOL_FILL) for a_, b_ in zip(lo, hi)])
+          LF["columns"] = int(inside.sum()); LF["covered_before"] = float(has.mean()); LF["added"] = int((~has).sum())
+          add += [(i_, j_, LF["h"]) for i_, j_ in zip(gi[~has], gj[~has])]
+          print(f"  계단참 띠 ({'맨 아래 단 앞이 같은 높이' if LF.get('front') else '가짜 아래 단 거름'}): h {LF['h']:+.3f}  앞뒤 {t0:+.2f}..{t1:+.2f}  채워진 칸 {LF['covered_before'] * 100:.0f} % → +{LF['added']}")
       if a.risers:   # 디딤판 k 앞모서리 바로 앞 한 칸 두께의 수직 판: 아래 디딤판(맨 아래는 h_0 - 단 높이) 위 3 cm 부터 h_k 아래 3 cm 까지
           for i_, tr in enumerate(M["treads"]):
               lo_z = (M["treads"][i_ - 1]["h"] if i_ > 0 else tr["h"] - M["rise"]) + TOL_FILL; hi_z = tr["h"] - TOL_FILL

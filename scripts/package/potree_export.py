@@ -227,7 +227,11 @@ LOCO_SRC = {1: ("LiDAR", [80, 190, 110]), 2: ("depth fill", [80, 140, 240]), 3: 
 
 
 def layer_loco(comp, tmp):
-    p = os.path.join(comp, "locomotion", "locomotion.npz")
+    p = os.path.join(comp, "locomotion", "locomotion.npz"); ti = os.path.join(comp, "locomotion", "tiles", "index.json")
+    if os.path.exists(ti) and (not os.path.exists(p) or os.path.getmtime(p) < os.path.getmtime(ti)):     # 타일을 바꾼 뒤 npz 를 안 만들면 뷰어가 옛 보행 맵을 보임
+        print("  loco: 타일이 locomotion.npz 보다 새로움 → npz 다시 만듦")
+        base = os.path.join(comp, "locomotion", "base.npz")
+        subprocess.run([sys.executable, os.path.join(CODE, "locomotion_map", "voxel3d_tiles_to_npz.py"), os.path.dirname(ti), p] + (["--base", base] if os.path.exists(base) else []), check=True)
     if not os.path.exists(p): return []
     d = np.load(p, allow_pickle=True); I = d["ijk"].astype(np.float64); rx = float(d["res_xy"])
     xyz = np.stack([(I[:, 0] + 0.5) * rx, (I[:, 1] + 0.5) * rx, d["mean_z"].astype(np.float64)], -1); src = d["source"].astype(np.uint8)
@@ -314,6 +318,7 @@ def export_new(root, comp, want, raw_max, title):
         for g in legend: g["points"] = main_l["class_counts"].get(g["code"], 0)
     ov = overlays(comp, root)
     walkable(root)
+    fill_candidates(root)
     page = PAGE2.replace("__TITLE__", title).replace("__LAYERS__", json.dumps(layers)).replace("__CLASSES__", json.dumps(cls)) \
                 .replace("__LEGEND__", json.dumps(legend)).replace("__OVERLAYS__", json.dumps(ov, separators=(",", ":")))
     open(os.path.join(comp, "potree", "index.html"), "w", encoding="utf-8").write(page)
@@ -330,6 +335,17 @@ def walkable(root, only_if_stale=False):
     except Exception as e: print(f"  walkable 실패 (웨이포인트 찍기는 지도 점 아무 곳에나): {e}")
 
 
+def fill_candidates(root, only_if_stale=False):
+    """보행 맵 '메울 곳 후보' (compiled/locomotion/fill_candidates.*) — 뷰어 ③ 패널에서 사람이 메우기/두기를 고름. 실패해도 뷰어는 만든다."""
+    loco = os.path.join(root, "compiled", "locomotion"); idx = os.path.join(loco, "tiles", "index.json"); f = os.path.join(loco, "fill_candidates.json")
+    if not os.path.exists(idx): return
+    try:
+        sys.path.insert(0, os.path.join(CODE, "locomotion_map")); import voxel3d_fill_candidates as FC
+        if only_if_stale and os.path.exists(f) and json.load(open(f)).get("tiles_sig") == FC.tiles_sig(os.path.join(loco, "tiles")): return
+        S = FC.build(root, log=lambda m: print("  fill 후보:", m)); print(f"  fill 후보: {len(S['candidates'])} 곳")
+    except Exception as e: print(f"  fill 후보 실패 (뷰어 ③ 패널 비어 있음): {e}")
+
+
 def refresh_page(root, comp, title):
     """점 변환 없이 index.html 만 새 템플릿으로 다시 쓴다 (뷰어 UI 를 고쳤을 때 이미 빌드한 지도에 반영).
     레이어·범례·분류 값은 기존 index.html 에서 그대로 가져오고, 겹쳐 그리기는 다시 계산한다."""
@@ -342,6 +358,7 @@ def refresh_page(root, comp, title):
                 .replace("__LEGEND__", grab(r"^const LEGEND = (.*);$")).replace("__OVERLAYS__", json.dumps(overlays(comp, root), separators=(",", ":")))
     open(os.path.join(comp, "potree", "index.html"), "w", encoding="utf-8").write(page)
     walkable(root, only_if_stale=True)
+    fill_candidates(root, only_if_stale=True)
     print(f"뷰어 페이지만 다시 씀: output/{title}/compiled/potree/index.html")
 
 
