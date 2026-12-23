@@ -6,7 +6,7 @@
                           빌드 M 단계가 0.25 m 로 만든 localization_map.pcd 를 그대로 쓰고, 격자를 바꾸면 메인 맵에서 다시 줄인다.
                           (옛 빌드: geometry_all_scans → 없으면 S 단계 스캔)
     <name>.txt            키프레임 궤적 (graph/keyframes_tum.txt, "stamp x y z qx qy qz qw") — lidar_slam 전역 위치추정 후보
-    <name>_manifest.txt   map_id(새로 뽑음)·saved_at·voxel_size — lidar_slam 이 다시 줄이지 않게, GUI 가 옛 캐시를 쓰지 않게
+    <name>_manifest.txt   map_id(새로 뽑음)·build_method=offline·saved_at·voxel_size — lidar_slam 이 다시 줄이지 않게, GUI 가 옛 캐시를 쓰지 않게
     paths/<name>_forward.txt, <name>_reverse.txt
                           매핑 경로 웨이포인트 (키프레임 궤적을 7 m 마다, lidar_slam 이 맵 저장 때 쓰는 것과 같은 규칙 — auto_waypoints.py).
                           로봇 GUI 지도 창 → 웨이포인트 불러오기 → 이 파일 → 바로 경로 주행
@@ -198,7 +198,11 @@ def build(root, name, loc_voxel=0.25, tiles="auto", out=None, make_zip=False, lo
         missions = mission_bt.write_missions(os.path.join(tmp, "missions"), name, root, load_user_paths(root), log)   # 경로별 액션·모드 → 미션 BT (GUI Mission 목록)
         map_id = secrets.token_hex(16)
         with open(os.path.join(tmp, f"{name}_manifest.txt"), "w") as f:
-            f.write(f"map_id={map_id}\nsaved_at={time.strftime('%Y-%m-%dT%H:%M:%S')}\n" + (f"voxel_size={loc_voxel:g}\n" if loc_voxel > 0 else ""))
+            f.write(f"map_id={map_id}\n")
+            f.write("build_method=offline\n")
+            f.write(f"saved_at={time.strftime('%Y-%m-%dT%H:%M:%S')}\n")
+            if loc_voxel > 0:
+                f.write(f"voxel_size={loc_voxel:g}\n")
         tkey, tdir = pick_tiles(root, tiles)
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "locomotion_map"))
         import voxel3d_user_erase as UE
